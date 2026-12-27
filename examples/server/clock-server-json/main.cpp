@@ -135,7 +135,11 @@ int main (int argc, char **argv) {
     daylight = (t->tm_isdst > 0);
     slv.writeCoil (1, daylight);
 
-    gmtoff = t->tm_gmtoff;
+    // offset without daylight saving time, which is added separately
+    // (tm_gmtoff does not exist on Windows)
+    struct tm utc = *gmtime (&now);
+    utc.tm_isdst = 0;
+    gmtoff = static_cast<decltype (gmtoff)> (difftime (now, mktime (&utc)));
     slv.writeRegister (1, gmtoff);
 
     if (srv.open ()) { // open a connection
