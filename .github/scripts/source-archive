@@ -1,0 +1,14 @@
+#!/bin/bash
+# Create an archive of the sources with the submodules: source-archive vX.Y.Z outdir
+set -euo pipefail
+tag=$1 out=$(mkdir -p "$2" && cd "$2" && pwd)
+name=libmodbuspp-${tag#v}
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+git submodule update --init --depth 1 3rdparty/json 3rdparty/libmodbus
+git archive --prefix="$name/" HEAD | tar -x -C "$tmp"
+git -C 3rdparty/libmodbus archive --prefix="$name/3rdparty/libmodbus/" HEAD | tar -x -C "$tmp"
+git -C 3rdparty/json archive --prefix="$name/3rdparty/json/" HEAD include LICENSE.MIT | tar -x -C "$tmp"
+# Read by GitVersion.cmake
+echo "$tag" > "$tmp/$name/version.txt"
+tar -czf "$out/$name-full.tar.gz" -C "$tmp" "$name"
+echo "$out/$name-full.tar.gz"

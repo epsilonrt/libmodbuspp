@@ -28,14 +28,18 @@ for name in $expected; do
   if grep -q ' \./usr/local/' "$tmp/contents"; then fail "$name installs files under /usr/local"; fi
 done
 
-# CMake silently falls back to libmodbus when libmodbusepsi is missing
-dpkg-deb -f "$dir/libmodbuspp_${version}_$arch.deb" Depends | grep -q 'libmodbusepsi5' ||
-  fail "libmodbuspp does not depend on libmodbusepsi5"
-dpkg-deb -f "$dir/libmodbuspp-dev_${version}_$arch.deb" Depends | grep -q 'libmodbusepsi-dev' ||
-  fail "libmodbuspp-dev does not depend on libmodbusepsi-dev"
+# libmodbus is included in the library: no dependency, and its functions are hidden
+for name in $expected; do
+  if dpkg-deb -f "$dir/$name" Depends | grep -Eq 'libmodbus(epsi)?(5|-dev)'; then
+    fail "$name depends on another libmodbus"
+  fi
+done
+dpkg-deb -x "$dir/libmodbuspp_${version}_$arch.deb" "$tmp/lib"
+nm -D "$tmp"/lib/usr/lib/libmodbuspp.so.*.*.* > "$tmp/symbols"
+grep -q Modbus "$tmp/symbols" || fail "libmodbuspp.so has no symbols"
+if grep -E ' modbus_' "$tmp/symbols"; then fail "libmodbuspp.so exports or needs modbus_* functions"; fi
 dpkg-deb -x "$dir/libmodbuspp-dev_${version}_$arch.deb" "$tmp/dev"
-grep -q -- '-lmodbusepsi' "$tmp/dev/usr/lib/pkgconfig/modbuspp.pc" ||
-  fail "modbuspp.pc does not link programs to libmodbusepsi"
+[ -f "$tmp/dev/usr/include/modbuspp/libmodbus/modbus.h" ] || fail "the libmodbus headers are missing"
 grep -q 'MODBUSPP_HAVE_RTU_MULTI_SLAVES 1' "$tmp/dev/usr/include/modbuspp/config.h" ||
   fail "RTU servers with several slaves are disabled in config.h"
 echo "$version"

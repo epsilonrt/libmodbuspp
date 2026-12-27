@@ -47,8 +47,8 @@ jobs:
     - name: Fetch annotated tags
       run: git fetch --force --tags origin
 
-    - name: Fetch the JSON library
-      run: git submodule update --init --depth 1 3rdparty/json
+    - name: Fetch the submodules
+      run: git submodule update --init --depth 1 3rdparty/json 3rdparty/libmodbus
 
     # Some of the arm64 runners do not run 32-bit ARM code natively: QEMU is used there
     - name: Check that 32-bit ARM code runs natively
@@ -138,11 +138,18 @@ jobs:
         merge-multiple: true
         path: dist
 
+    # The source archives of GitHub do not contain the submodules
+    - name: Create the full source archive
+      if: steps.check_branch.outputs.ON_MASTER == 'true'
+      run: .github/scripts/source-archive "$GITHUB_REF_NAME" dist
+
     - name: Upload to Release
       if: steps.check_branch.outputs.ON_MASTER == 'true'
       uses: softprops/action-gh-release@v2
       with:
-        files: dist/*.deb
+        files: |
+          dist/*.deb
+          dist/*.tar.gz
         generate_release_notes: true
         draft: false
         prerelease: false
