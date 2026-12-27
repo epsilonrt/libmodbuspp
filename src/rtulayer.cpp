@@ -16,6 +16,7 @@
  */
 #include <modbuspp/message.h>
 #include "rtulayer_p.h"
+#include "linesilence_p.h"
 #include "config.h"
 
 #ifndef _WIN32
@@ -188,14 +189,18 @@ namespace Modbus {
   // ---------------------------------------------------------------------------
   int RtuLayer::sendRawMessage (const Message * msg) {
     PIMP_D (const RtuLayer);
+
+    LineSilence::wait (*this);
 #if defined(_WIN32)
     // The port can only be written by libmodbus, which adds the CRC itself
     if (msg->aduSize() < 4) {
       errno = EINVAL;
       return -1;
     }
-    return modbus_send_raw_request (d->ctx, msg->adu(),
-                                    static_cast<int> (msg->aduSize()) - 2);
+    int rc = modbus_send_raw_request (d->ctx, msg->adu(),
+                                      static_cast<int> (msg->aduSize()) - 2);
+    LineSilence::sent (*this, rc);
+    return rc;
 #else
 #if MODBUSPP_HAVE_TIOCM_RTS
     if (rts() != RtsNone) {
@@ -210,11 +215,15 @@ namespace Modbus {
       usleep (d->oneByteTime * msg->aduSize() + rtsDelay());
       setRts ( (r == RtsDown) ? RtsUp : RtsDown); // restore initial state
 
+      LineSilence::sent (*this, static_cast<int> (size));
       return size;
     }
     else {
 #endif
-      return write (modbus_get_socket (d->ctx), msg->adu(), msg->aduSize());
+      ssize_t size = write (modbus_get_socket (d->ctx), msg->adu(), msg->aduSize());
+
+      LineSilence::sent (*this, static_cast<int> (size));
+      return size;
 #if MODBUSPP_HAVE_TIOCM_RTS
     }
 #endif
@@ -321,6 +330,23 @@ namespace Modbus {
         + port + "," + settings + ")\n" + lastError());
     }
     oneByteTime = modbus_rtu_get_rts_delay (ctx);
+    setSilence();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Modbus over serial line specification V1.02, 2.5.1.1: 3.5 characters, or
+  // 1.75 ms above 19200 bauds
+  void RtuLayer::Private::setSilence() {
+    const int baud = RtuLayer::baud (settings);
+
+    if (baud > 0) {
+      const int bits = 1 + 8 + (RtuLayer::parity (settings) != 'N' ? 1 : 0) +
+                       RtuLayer::stop (settings);
+      const long us = (bits * 1000000L + baud - 1) / baud; // rounded up
+
+      byteTime = std::chrono::microseconds (us);
+      silence = std::chrono::microseconds (baud > 19200 ? 1750 : (us * 7 + 1) / 2);
+    }
   }
 }
 
