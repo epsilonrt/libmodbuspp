@@ -1,6 +1,7 @@
 #!/bin/bash
 # Check the Debian packages of build/: check-packages arch [tag]
 # The package version is written on the last line.
+# No 'grep -q' after a pipe: it stops reading early and pipefail reports a failure
 set -euo pipefail
 arch=$1 tag=${2:-}
 dir=build
@@ -30,7 +31,7 @@ done
 
 # libmodbus is included in the library: no dependency, and its functions are hidden
 for name in $expected; do
-  if dpkg-deb -f "$dir/$name" Depends | grep -Eq 'libmodbus(epsi)?(5|-dev)'; then
+  if dpkg-deb -f "$dir/$name" Depends | grep -E 'libmodbus(epsi)?(5|-dev)' >/dev/null; then
     fail "$name depends on another libmodbus"
   fi
 done
