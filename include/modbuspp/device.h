@@ -17,6 +17,7 @@
 #pragma once
 
 #include <stdexcept>
+#include <string>
 #include <modbuspp/global.h>
 #include <modbuspp/timeout.h>
 
@@ -501,7 +502,7 @@ namespace Modbus {
        * @return The function shall return the full message length, if successful. 
        * Otherwise it shall return -1 and set errno
        * 
-       * @warning This function is not supported in RTU mode on Windows™.
+       * @note In RTU mode on Windows™, the CRC of the message is always recalculated.
        */
       int sendRawMessage (Message * msg, bool prepareBefore = false);
       
@@ -509,6 +510,28 @@ namespace Modbus {
        * @overload
        */
       int sendRawMessage (Message & msg, bool prepareBefore = false);
+
+      /**
+       * @brief Enable deviations from the Modbus specification
+       *
+       * @param mask combination of @b Quirk values. Those that are not in the
+       * mask are not modified.
+       * @return true if successful.
+       * Otherwise it shall return false and set errno.
+       * @sa disableQuirks()
+       */
+      bool enableQuirks (unsigned int mask);
+
+      /**
+       * @brief Disable deviations from the Modbus specification
+       *
+       * @param mask combination of @b Quirk values. Those that are not in the
+       * mask are not modified.
+       * @return true if successful.
+       * Otherwise it shall return false and set errno.
+       * @sa enableQuirks()
+       */
+      bool disableQuirks (unsigned int mask);
 
       /**
        * @brief Set debug flag

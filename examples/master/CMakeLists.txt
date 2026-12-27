@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.0)
+cmake_minimum_required(VERSION 3.16)
 
 add_subdirectory(read-coils)
 add_subdirectory(read-holding-data)

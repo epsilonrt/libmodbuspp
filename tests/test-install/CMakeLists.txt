@@ -1,0 +1,13 @@
+# Project of a user of libmodbuspp, built with an installed copy
+cmake_minimum_required(VERSION 3.16)
+project(test-install LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 11)
+find_package(modbuspp CONFIG REQUIRED)
+enable_testing()
+foreach(lib modbuspp modbuspp-static)
+  if(TARGET modbuspp::${lib})
+    add_executable(use-${lib} main.cpp)
+    target_link_libraries(use-${lib} PRIVATE modbuspp::${lib})
+    add_test(NAME use-${lib} COMMAND use-${lib})
+  endif()
+endforeach()

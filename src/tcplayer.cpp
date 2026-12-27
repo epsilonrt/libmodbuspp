@@ -59,8 +59,10 @@ namespace Modbus {
   int TcpLayer::sendRawMessage (const Message * msg) {
     PIMP_D (TcpLayer);
 
-    return send (modbus_get_socket (d->ctx), msg->adu(), msg->aduSize(),
-                 MSG_NOSIGNAL);
+    // Windows expects a const char *, and an int as length
+    return static_cast<int> (send (modbus_get_socket (d->ctx),
+                                   reinterpret_cast<const char *> (msg->adu()),
+                                   static_cast<int> (msg->aduSize()), MSG_NOSIGNAL));
   }
 
   // ---------------------------------------------------------------------------

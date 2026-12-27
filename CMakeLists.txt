@@ -15,9 +15,9 @@
 # along with the libmodbuspp Project.  If not, see <http://www.gnu.org/licenses/>.
 
 # modbuspp top-level CMakeLists.txt
-cmake_minimum_required (VERSION 3.5 FATAL_ERROR)
+cmake_minimum_required (VERSION 3.16)
 
-project (MODBUSPP LANGUAGES CXX)
+project (MODBUSPP LANGUAGES C CXX)
 set (PROJECT_DESCRIPTION "Much more than a C++ wrapper for the libmodbus library")
 set (PROJECT_DESCRIPTION_TEXT "\
   A C++ wrapper for the libmodbus library, to send/receive data with a device which\n\
@@ -46,13 +46,14 @@ endif()
 
 set (MODBUSPP_WITH_STATIC 0 CACHE BOOL "Enable building static libraries.")
 set (MODBUSPP_UNIT_TESTS 1 CACHE BOOL "Enable building unit tests.")
+option (MODBUSPP_HARDWARE_TESTS "Build the tests that need a slave on /dev/ttyUSB0" OFF)
 
 # Offer the user the choice of overriding the installation directories
 set(INSTALL_LIB_DIR lib CACHE PATH "Installation directory for libraries")
 set(INSTALL_BIN_DIR bin CACHE PATH "Installation directory for executables")
 set(INSTALL_INCLUDE_DIR include CACHE PATH
   "Installation directory for header files")
-set(INSTALL_CODELITE_DIR /usr/share/codelite CACHE PATH "Installation directory for codelite templates")
+set(INSTALL_CODELITE_DIR share/codelite CACHE PATH "Installation directory for codelite templates")
 option(MODBUSPP_USE_EXTERNAL_JSON "Use an external JSON library" OFF)
 
 set(DEF_INSTALL_CMAKE_DIR lib)
@@ -67,42 +68,33 @@ set(INSTALL_DATA_DIR ${DEF_INSTALL_DATA_DIR} CACHE PATH
   "Installation directory for data")
 
 set (CMAKE_CXX_STANDARD 11)
+set (CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(CMAKE_THREAD_PREFER_PTHREAD TRUE)
 set(THREADS_PREFER_PTHREAD_FLAG TRUE)
 find_package(Threads REQUIRED)
 
-set(LIBMODBUS_MIN_VERSION "3.1.6")
-find_package(PkgConfig REQUIRED)
+# libmodbus is built from its submodule and included in our library: the
+# libmodbus of the system, if any, is not used
+include(BundledLibmodbus)
 
-pkg_check_modules (LIBMODBUS libmodbusepsi>=${LIBMODBUS_MIN_VERSION})
-if (LIBMODBUS_FOUND)
-  set(LIBMODBUS_NAME modbusepsi)
-else()
-  pkg_check_modules (LIBMODBUS REQUIRED libmodbus>=${LIBMODBUS_MIN_VERSION})
-  set(LIBMODBUS_NAME modbus)
-endif()
-
-set(LIBMODBUS_PACKAGE lib${LIBMODBUS_NAME}5)
-set(LIBMODBUSDEV_PACKAGE lib${LIBMODBUS_NAME}-dev)
-
-find_package(Gzip)
-
-pkg_check_modules (UNITTESTPP UnitTest++>=2.0.0)
-
+# The JSON library is only made of headers
 if(MODBUSPP_USE_EXTERNAL_JSON)
   find_package(nlohmann_json 3.2.0 REQUIRED)
+  get_target_property(JSON_INCLUDE_DIRS nlohmann_json::nlohmann_json INTERFACE_INCLUDE_DIRECTORIES)
 else()
-  set(JSON_BuildTests OFF CACHE INTERNAL "")
-  set(JSON_Install OFF CACHE INTERNAL "")
-  add_subdirectory(3rdparty/json)
+  set(JSON_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/json/include")
+  if(NOT EXISTS "${JSON_INCLUDE_DIRS}/nlohmann/json.hpp")
+    find_package(Git REQUIRED)
+    execute_process(
+      COMMAND ${GIT_EXECUTABLE} submodule update --init --depth 1 3rdparty/json
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+      RESULT_VARIABLE ret)
+    if(NOT ret EQUAL 0)
+      message(FATAL_ERROR "Unable to fetch 3rdparty/json, try: git submodule update --init")
+    endif()
+  endif()
 endif()
-
-set (MODBUSPP_CFLAGS_OTHER ${CMAKE_THREAD_LIBS_INIT} ${LIBMODBUS_CFLAGS})
-set (MODBUSPP_LDFLAGS_OTHER ${LIBMODBUS_LDFLAGS} -lpthread)
-
-include (GetDate)
-GetDate(DATE_)
 
 include (GitVersion)
 GetGitVersion(MODBUSPP_VERSION)
@@ -122,20 +114,12 @@ include(CheckSymbolExists)
 check_symbol_exists(TIOCSRS485 sys/ioctl.h MODBUSPP_HAVE_TIOCRS485)
 check_symbol_exists(TIOCM_RTS sys/ioctl.h MODBUSPP_HAVE_TIOCM_RTS)
 
-list(APPEND CMAKE_REQUIRED_LIBRARIES ${LIBMODBUS_NAME})
-check_symbol_exists(modbus_rtu_set_recv_filter ${LIBMODBUS_NAME}/modbus-rtu.h MODBUSPP_HAVE_RTU_MULTI_SLAVES)
+# Provided by our patch of libmodbus
+set(MODBUSPP_HAVE_RTU_MULTI_SLAVES 1)
 
 # After the checks above, which set its values
 configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/config.h.in
                 ${CMAKE_CURRENT_BINARY_DIR}/config.h @ONLY)
-
-# Make relative paths absolute (needed later on)
-foreach(p LIB BIN INCLUDE CMAKE DATA DOC CODELITE)
-  set(var INSTALL_${p}_DIR)
-  if(NOT IS_ABSOLUTE "${${var}}")
-    set(${var} "${CMAKE_INSTALL_PREFIX}/${${var}}")
-  endif()
-endforeach()
 
 set (MODBUSPP_SRC_DIR ${PROJECT_SOURCE_DIR}/src)
 set (MODBUSPP_INC_DIR ${PROJECT_SOURCE_DIR}/include)
@@ -164,74 +148,46 @@ add_custom_target(uninstall
 # If the option -Wpsabi is enabled (on by default) the compiler will emit a 
 # diagnostic note for code that might be affected. 
 # <<< TODO >>> Fix this problem before compile with GCC 7 !
-add_compile_options(-Wno-psabi)
+if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  add_compile_options(-Wno-psabi)
+endif()
 
-include_directories(
-  ${LIBMODBUS_INCLUDE_DIRS} 
-  ${MODBUSPP_INC_DIR} 
-  ${CMAKE_CURRENT_BINARY_DIR}
-)
-
-add_subdirectory (dev)
+if (UNIX AND NOT APPLE)
+  add_subdirectory (dev)
+endif()
 add_subdirectory (lib)
 add_subdirectory (doc)
 
 # CMake Package ----------------------------------------------------------------
 
-# Add all targets to the build-tree export set
-if (MODBUSPP_WITH_STATIC)
-  set (exported_targets modbuspp-shared modbuspp-static)
-else(MODBUSPP_WITH_STATIC)
-  set (exported_targets modbuspp-shared)
-endif(MODBUSPP_WITH_STATIC)
-
-export(TARGETS ${exported_targets}
-  FILE "${PROJECT_BINARY_DIR}/modbuspp.cmake")
-
-# Export the package for use from the build-tree
-# (this registers the build-tree with a global CMake-registry)
-export(PACKAGE modbuspp)
-
-# Create the modbuspp-config.cmake and modbuspp-config-version files
-file(RELATIVE_PATH REL_LIB_DIR "${MODBUSPP_INSTALL_CMAKE_DIR}" 
-  "${INSTALL_LIB_DIR}")
-file(RELATIVE_PATH REL_INCLUDE_DIR "${MODBUSPP_INSTALL_CMAKE_DIR}"
-  "${INSTALL_INCLUDE_DIR}")
-
-# ... for the build tree
-set(CONF_INCLUDE_DIRS "${MODBUSPP_INC_DIR}" "${PROJECT_BINARY_DIR}")
-set(CONF_LIB_DIRS "${PROJECT_BINARY_DIR}/lib")
-configure_file(modbuspp-config.cmake.in
-  "${PROJECT_BINARY_DIR}/modbuspp-config.cmake" @ONLY)
-
-# ... for the install tree
-set(CONF_INCLUDE_DIRS "\${MODBUSPP_CMAKE_DIR}/${REL_INCLUDE_DIR}")
-set(CONF_LIB_DIRS "\${MODBUSPP_CMAKE_DIR}/${REL_LIB_DIR}")
-configure_file(modbuspp-config.cmake.in
-  "${PROJECT_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/modbuspp-config.cmake" @ONLY)
-
-# ... for both
-configure_file(modbuspp-config-version.cmake.in
-  "${PROJECT_BINARY_DIR}/modbuspp-config-version.cmake" @ONLY)
+include(CMakePackageConfigHelpers)
+configure_package_config_file(modbuspp-config.cmake.in
+  "${PROJECT_BINARY_DIR}/modbuspp-config.cmake"
+  INSTALL_DESTINATION "${MODBUSPP_INSTALL_CMAKE_DIR}"
+  PATH_VARS INSTALL_INCLUDE_DIR INSTALL_LIB_DIR)
+write_basic_package_version_file("${PROJECT_BINARY_DIR}/modbuspp-config-version.cmake"
+  VERSION ${MODBUSPP_VERSION} COMPATIBILITY SameMajorVersion)
 
 # Install the modbuspp-config.cmake and modbuspp-config-version.cmake
 install(FILES
-  "${PROJECT_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/modbuspp-config.cmake"
+  "${PROJECT_BINARY_DIR}/modbuspp-config.cmake"
   "${PROJECT_BINARY_DIR}/modbuspp-config-version.cmake"
   DESTINATION "${MODBUSPP_INSTALL_CMAKE_DIR}" COMPONENT dev)
 
 # Install the export set for use with the install-tree
-install(EXPORT modbuspp DESTINATION
-  "${MODBUSPP_INSTALL_CMAKE_DIR}" COMPONENT dev)
+install(EXPORT modbuspp NAMESPACE modbuspp::
+  DESTINATION "${MODBUSPP_INSTALL_CMAKE_DIR}" COMPONENT dev)
 
 ## pkg-config ------------------------------------------------------------------
-foreach(item ${MODBUSPP_CFLAGS_OTHER})
-  string(APPEND MODBUSPP_CFLAGS_PKGCONFIG "${item} ")
-endforeach(item MODBUSPP_CFLAGS_OTHER)
-
-foreach(item ${MODBUSPP_LDFLAGS_OTHER})
-  string(APPEND MODBUSPP_LDFLAGS_PKGCONFIG "${item} ")
-endforeach(item MODBUSPP_LDFLAGS_OTHER)
+# These directories may be relative to the prefix, or absolute
+foreach(p LIB BIN INCLUDE)
+  get_filename_component(PKGCONFIG_${p}_DIR "${INSTALL_${p}_DIR}" ABSOLUTE
+    BASE_DIR "${CMAKE_INSTALL_PREFIX}")
+endforeach()
+set(PKGCONFIG_LIBS "${CMAKE_THREAD_LIBS_INIT}")
+if (WIN32)
+  set(PKGCONFIG_LIBS_PRIVATE "-lws2_32")
+endif()
 
 configure_file (${CMAKE_CURRENT_SOURCE_DIR}/modbuspp.pc.in
   ${CMAKE_CURRENT_BINARY_DIR}/modbuspp.pc @ONLY)
@@ -240,7 +196,7 @@ install (FILES ${CMAKE_CURRENT_BINARY_DIR}/modbuspp.pc
   DESTINATION "${INSTALL_LIB_DIR}/pkgconfig"
   COMPONENT dev)
 
-if (UNITTESTPP_FOUND AND MODBUSPP_UNIT_TESTS)
+if (MODBUSPP_UNIT_TESTS)
   include(CTest)
   enable_testing()
   add_subdirectory (tests)
@@ -264,6 +220,8 @@ install ( DIRECTORY "${MODBUSPP_INC_DIR}/"
 install ( FILES ${CMAKE_CURRENT_BINARY_DIR}/config.h 
           ${CMAKE_CURRENT_BINARY_DIR}/version.h 
           DESTINATION "${INSTALL_INCLUDE_DIR}/${PROJECT_NAME}" COMPONENT dev)
+install ( FILES ${LIBMODBUS_PUBLIC_HEADERS}
+          DESTINATION "${INSTALL_INCLUDE_DIR}/${PROJECT_NAME}/libmodbus" COMPONENT dev)
 
 ### Debian Packages generation -------------------------------------------------
 set(CPACK_PACKAGE_NAME ${PROJECT_NAME})
@@ -275,6 +233,10 @@ set(CPACK_PACKAGE_CONTACT "Pascal JEAN <epsilonrt@epsilonrt.fr>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_NAME} - ${PROJECT_DESCRIPTION}")
 set(CPACK_RESOURCE_FILE_LICENSE "${PROJECT_SOURCE_DIR}/COPYING.LESSER")
 
+# Only the Debian packages are supported
+if (NOT UNIX OR APPLE)
+  return()
+endif()
 set(CPACK_GENERATOR "DEB")
 
 if (CPACK_GENERATOR STREQUAL "DEB")
@@ -303,13 +265,13 @@ if (CPACK_GENERATOR STREQUAL "DEB")
   set(CPACK_DEBIAN_LIB_PACKAGE_NAME "libmodbuspp")
   set(CPACK_COMPONENT_LIB_DESCRIPTION "${CPACK_DEBIAN_LIB_PACKAGE_NAME} - ${PROJECT_DESCRIPTION} (library)\n${PROJECT_DESCRIPTION_TEXT}\n  This package provides the shared libriairie itself.")
   set(CPACK_DEBIAN_LIB_FILE_NAME "lib${PROJECT_NAME}_${CPACK_PACKAGE_VERSION}_${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}.deb")
-  set(CPACK_DEBIAN_LIB_PACKAGE_DEPENDS "libstdc++6,${LIBMODBUS_PACKAGE} (>= ${LIBMODBUS_VERSION})")
+  set(CPACK_DEBIAN_LIB_PACKAGE_DEPENDS "libstdc++6")
   set(CPACK_DEBIAN_LIB_PACKAGE_SECTION "libs")
 
   set(CPACK_DEBIAN_DEV_PACKAGE_NAME "libmodbuspp-dev")
   set(CPACK_COMPONENT_DEV_DESCRIPTION "${CPACK_DEBIAN_LIB_PACKAGE_NAME} - ${PROJECT_DESCRIPTION} (development files)\n${PROJECT_DESCRIPTION_TEXT}\n  This package provides the development files.")
   set(CPACK_DEBIAN_DEV_FILE_NAME "lib${PROJECT_NAME}-dev_${CPACK_PACKAGE_VERSION}_${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}.deb")
-  set(CPACK_DEBIAN_DEV_PACKAGE_DEPENDS "${CPACK_DEBIAN_LIB_PACKAGE_NAME} (= ${CPACK_PACKAGE_VERSION}),pkg-config,git-core,${LIBMODBUSDEV_PACKAGE} (>= ${LIBMODBUS_VERSION})")
+  set(CPACK_DEBIAN_DEV_PACKAGE_DEPENDS "${CPACK_DEBIAN_LIB_PACKAGE_NAME} (= ${CPACK_PACKAGE_VERSION}),pkg-config,git-core")
   set(CPACK_DEBIAN_DEV_PACKAGE_SECTION "libdevel")
   #set(CPACK_PACKAGE_DESCRIPTION_FILE "${MODBUSPP_SRC_DIR}/doc/README-deb.md")
 

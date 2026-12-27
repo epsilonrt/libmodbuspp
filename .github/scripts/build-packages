@@ -3,9 +3,9 @@
 set -e
 uname -m
 git config --global --add safe.directory '*'
-# The unit tests are built but not run: they need a serial port
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
   -DMODBUSPP_WITH_DOXYGEN_DOC=ON
 cmake --build build --parallel "$(nproc)"
+ctest --test-dir build --output-on-failure
 cd build
 cpack -G DEB

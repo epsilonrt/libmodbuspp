@@ -1,0 +1,82 @@
+name: Build and test
+
+on:
+  push:
+    branches: [ master, dev ]
+  pull_request:
+    branches: [ master, dev ]
+  workflow_dispatch:
+  # Used by prepare_release.yml
+  workflow_call:
+    inputs:
+      libmodbus_ref:
+        description: Tag of libmodbus to use instead of the recorded version
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, runner: ubuntu-latest, shell: bash }
+          - { name: macOS, runner: macos-latest, shell: bash }
+          - { name: Windows MSVC, runner: windows-latest, shell: bash }
+          - { name: Windows MinGW, runner: windows-latest, shell: 'msys2 {0}' }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Set up MinGW
+      if: matrix.name == 'Windows MinGW'
+      uses: msys2/setup-msys2@v2
+      with:
+        msystem: UCRT64
+        install: git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+
+    - name: Fetch the submodules
+      run: git submodule update --init --depth 1 3rdparty/json 3rdparty/libmodbus
+
+    - name: Use another version of libmodbus
+      if: inputs.libmodbus_ref != ''
+      env:
+        REF: ${{ inputs.libmodbus_ref }}
+      run: |
+        git -C 3rdparty/libmodbus fetch --depth 1 origin "refs/tags/$REF"
+        git -C 3rdparty/libmodbus checkout -q FETCH_HEAD
+
+    # The same commands on every system
+    - name: Configure
+      run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMODBUSPP_WITH_STATIC=ON
+
+    - name: Build
+      run: cmake --build build --config Release --parallel 4
+
+    - name: Test
+      run: ctest --test-dir build -C Release --output-on-failure
+
+    - name: Install
+      run: cmake --install build --config Release --prefix install
+
+    - name: Use the installed library
+      run: |
+        cmake -S tests/test-install -B build-user -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install"
+        cmake --build build-user --config Release
+        export PATH="$PWD/install/bin:$PATH"
+        ctest --test-dir build-user -C Release --output-on-failure --verbose
+
+    - name: Build the examples
+      run: |
+        cmake -S examples -B build-examples -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install"
+        cmake --build build-examples --config Release --parallel 4

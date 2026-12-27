@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Sun, 27 Dec 2026 18:38:13 +0100
+Subject: [PATCH 4/4] don't require a socket for the Windows RTU backend
+
+Without it, an RTU context receives nothing on Windows. Written by StalderT:
+https://github.com/stephane/libmodbus/pull/891
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+---
+ src/modbus.c | 20 +++++++++++++-------
+ 1 file changed, 13 insertions(+), 7 deletions(-)
+
+diff --git a/src/modbus.c b/src/modbus.c
+index d35bca0..002e61c 100644
+--- a/src/modbus.c
++++ b/src/modbus.c
+@@ -7,6 +7,7 @@
+  *
+  * This library implements the Modbus protocol.
+  * http://libmodbus.org/
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: receive without a socket (RTU on Windows)
+  */
+ 
+ #include <errno.h>
+@@ -392,16 +393,21 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+         return -1;
+     }
+ 
+-    /* Add a file descriptor to the set */
++    /* Add the socket to the set. is_connected() has just succeeded, so a
++     * negative ctx->s means the backend waits on something other than a
++     * socket (the serial HANDLE of the Windows RTU backend) and ignores the
++     * set. */
+     FD_ZERO(&rset);
+-    if (ctx->s < 0 || MODBUS_FD_OUT_OF_RANGE(ctx->s)) {
+-        if (ctx->debug) {
+-            fprintf(stderr, "ERROR Invalid socket descriptor %d\n", ctx->s);
++    if (ctx->s >= 0) {
++        if (MODBUS_FD_OUT_OF_RANGE(ctx->s)) {
++            if (ctx->debug) {
++                fprintf(stderr, "ERROR Invalid socket descriptor %d\n", ctx->s);
++            }
++            errno = EINVAL;
++            return -1;
+         }
+-        errno = EINVAL;
+-        return -1;
++        FD_SET(ctx->s, &rset);
+     }
+-    FD_SET(ctx->s, &rset);
+ 
+     /* We need to analyse the message step by step.  At the first step, we want
+      * to reach the function code because all packets contain this

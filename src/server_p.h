@@ -16,6 +16,7 @@
  */
 #pragma once
 
+#include <atomic>
 #include <map>
 #include <future>
 #include <thread>
@@ -41,8 +42,10 @@ namespace Modbus {
 
       static void loop (std::future<void> run, Private * d);
       static int receive (Private * d);
+      int waitReadable (int fd, long timeout_ms) const;
 
       int sock;
+      std::atomic<bool> stopping; // asks the receiving thread to return
       std::shared_ptr<Request> req;
       std::map <int, std::shared_ptr<BufferedSlave>> slave;
       std::future<int> receiveTask;
