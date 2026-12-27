@@ -15,6 +15,7 @@
  * along with the libmodbuspp Library; if not, see <http://www.gnu.org/licenses/>.
  */
 #include "slave_p.h"
+#include "linesilence_p.h"
 #include "config.h"
 
 namespace Modbus {
@@ -85,6 +86,7 @@ namespace Modbus {
       PIMP_D (Slave);
 
       if (modbus_set_slave (d->ctx(), d->id) == 0) {
+        LineExchange line (d->dev->backend());
 
         return modbus_read_bits (d->ctx(),
                                  pduAddress (addr), nb, (uint8_t *) dest);
@@ -101,6 +103,7 @@ namespace Modbus {
       PIMP_D (Slave);
 
       if (modbus_set_slave (d->ctx(), d->id) == 0) {
+        LineExchange line (d->dev->backend());
 
         return modbus_read_input_bits (d->ctx(),
                                        pduAddress (addr), nb, (uint8_t *) dest);
@@ -118,6 +121,7 @@ namespace Modbus {
       PIMP_D (Slave);
 
       if (modbus_set_slave (d->ctx(), d->id) == 0) {
+        LineExchange line (d->dev->backend());
 
         return modbus_read_registers (d->ctx(),
                                       pduAddress (addr), nb, dest);
@@ -134,6 +138,7 @@ namespace Modbus {
       PIMP_D (Slave);
 
       if (modbus_set_slave (d->ctx(), d->id) == 0) {
+        LineExchange line (d->dev->backend());
 
         return modbus_read_input_registers (d->ctx(),
                                             pduAddress (addr), nb, dest);
@@ -150,6 +155,7 @@ namespace Modbus {
       PIMP_D (Slave);
 
       if (modbus_set_slave (d->ctx(), d->id) == 0) {
+        LineExchange line (d->dev->backend());
 
         return modbus_write_bits (d->ctx(),
                                   pduAddress (addr), nb, (const uint8_t *) src);
@@ -166,6 +172,7 @@ namespace Modbus {
       PIMP_D (Slave);
 
       if (modbus_set_slave (d->ctx(), d->id) == 0) {
+        LineExchange line (d->dev->backend());
 
         return modbus_write_bit (d->ctx(),
                                  pduAddress (addr), (uint8_t) value);
@@ -182,6 +189,7 @@ namespace Modbus {
       PIMP_D (Slave);
 
       if (modbus_set_slave (d->ctx(), d->id) == 0) {
+        LineExchange line (d->dev->backend());
 
         return modbus_write_registers (d->ctx(), pduAddress (addr), nb, src);
       }
@@ -197,6 +205,7 @@ namespace Modbus {
       PIMP_D (Slave);
 
       if (modbus_set_slave (d->ctx(), d->id) == 0) {
+        LineExchange line (d->dev->backend());
 
         return modbus_write_register (d->ctx(),
                                       pduAddress (addr), value);
@@ -214,6 +223,7 @@ namespace Modbus {
       PIMP_D (Slave);
 
       if (modbus_set_slave (d->ctx(), d->id) == 0) {
+        LineExchange line (d->dev->backend());
 
         return modbus_write_and_read_registers (d->ctx(),
                                                 pduAddress (waddr), wnb, src,
@@ -232,6 +242,7 @@ namespace Modbus {
       PIMP_D (Slave);
 
       if (modbus_set_slave (d->ctx(), d->id) == 0) {
+        LineExchange line (d->dev->backend());
 
         return modbus_report_slave_id (d->ctx(), max_dest, dest);
       }

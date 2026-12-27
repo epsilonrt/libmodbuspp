@@ -16,6 +16,7 @@
  */
 #pragma once
 
+#include <chrono>
 #include <modbuspp/netlayer.h>
 
 namespace Modbus {
@@ -23,7 +24,8 @@ namespace Modbus {
   class NetLayer::Private {
     public:
       Private (Net n, const std::string & c, const std::string & s, uint16_t m) :
-        ctx (0), net (n), connection (c), settings (s), maxAduLength (m)  {}
+        ctx (0), net (n), connection (c), settings (s), maxAduLength (m),
+        silence (0), byteTime (0) {}
       virtual ~Private() {
         modbus_free (ctx);
       }
@@ -33,6 +35,10 @@ namespace Modbus {
       std::string connection;
       std::string settings;
       uint16_t maxAduLength;
+      // Used by LineSilence
+      std::chrono::microseconds silence; // zero if the layer needs none
+      std::chrono::microseconds byteTime;
+      std::chrono::steady_clock::time_point lastActivity;
   };
 }
 

@@ -22,6 +22,7 @@
 
 namespace Modbus {
   class Message;
+  class LineSilence;
   
   /**
    * @class NetLayer
@@ -122,6 +123,7 @@ namespace Modbus {
       std::unique_ptr<Private> d_ptr;
 
     private:
+      friend class LineSilence;
       PIMP_DECLARE_PRIVATE (NetLayer)
   };
 }

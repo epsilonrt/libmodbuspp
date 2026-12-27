@@ -21,7 +21,7 @@ cmake_minimum_required(VERSION 3.16)
 set(tests test-api test-tcp-loopback)
 if(UNIX)
   # They need pseudo-terminals
-  list(APPEND tests test-rtu-multi-slaves)
+  list(APPEND tests test-rtu-multi-slaves test-rtu-silence)
 endif()
 
 foreach(test ${tests})

@@ -292,6 +292,14 @@ The source code of this program is searchable in the examples folder
 
 The syntax of JSON files is described in the page [JSON](https://github.com/epsilonrt/libmodbuspp/blob/master/doc/modbuspp_json.md) of the documentation.
 
+### Silence between RTU frames
+
+Modbus RTU requires a silence of 3.5 characters before each frame (1.75 ms above
+19200 bauds), otherwise the slave may ignore it. libmodbus does not wait for it;
+libmodbuspp does, for the requests and for the responses of the Server class. Only
+the missing part of the silence is waited for. This does not apply to a program
+that calls the functions of libmodbus itself with `Device::backend().context()`.
+
 ### Note on routing in RTU
 
 The original libmodbus only receives, in RTU, the requests sent to one slave
