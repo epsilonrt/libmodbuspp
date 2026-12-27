@@ -36,4 +36,6 @@ dpkg-deb -f "$dir/libmodbuspp-dev_${version}_$arch.deb" Depends | grep -q 'libmo
 dpkg-deb -x "$dir/libmodbuspp-dev_${version}_$arch.deb" "$tmp/dev"
 grep -q -- '-lmodbusepsi' "$tmp/dev/usr/lib/pkgconfig/modbuspp.pc" ||
   fail "modbuspp.pc does not link programs to libmodbusepsi"
+grep -q 'MODBUSPP_HAVE_RTU_MULTI_SLAVES 1' "$tmp/dev/usr/include/modbuspp/config.h" ||
+  fail "RTU servers with several slaves are disabled in config.h"
 echo "$version"
