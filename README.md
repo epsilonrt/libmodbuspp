@@ -300,7 +300,7 @@ The author of libmodbus, Stéphane, justifies this choice in his terms:
 _"Filter on the Modbus unit identifier (slave) in RTU mode to avoid useless CRC computing."_  
 To benefit from the routing capacity of the Router and Server classes in RTU, 
 you must therefore use the fork of libmodbus named **libmodbusepsi**.  
-In this fork released from the [piduino](http://apt.piduino.org) 
+In this fork released from the [epsilonrt.fr](http://apt.epsilonrt.fr) 
 repository, filtering can be disabled (with _modbus_rtu_set_recv_filter()_).    
 Thus, it is the Server class which performs this filtering (after checking the 
 CRC therefore). Effectively, this has the effect of loading the microprocessor, 
@@ -314,11 +314,11 @@ libmodbuspp comes with full documentation in manual and [html](http://www.epsilo
 ### Installation
 
 The fastest and safest way to install libmodbuspp on Debian, Armbian, Raspbian ... 
-is to use the APT repository from [piduino.org](http://apt.piduino.org), 
+is to use the APT repository from [epsilonrt.fr](http://apt.epsilonrt.fr), 
 so you should do the following :
 
-    wget -O- https://apt.piduino.org/piduino-key.asc | sudo gpg --dearmor --yes --output /usr/share/keyrings/piduino-archive-keyring.gpg
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/piduino-archive-keyring.gpg] http://apt.piduino.org $(lsb_release -c -s) piduino" | sudo tee /etc/apt/sources.list.d/piduino.list
+    wget -O- https://apt.epsilonrt.fr/piduino-key.asc | sudo gpg --dearmor --yes --output /usr/share/keyrings/piduino-archive-keyring.gpg
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/piduino-archive-keyring.gpg] http://apt.epsilonrt.fr $(lsb_release -c -s) piduino" | sudo tee /etc/apt/sources.list.d/piduino.list
     sudo apt update
     sudo apt install libmodbuspp-dev libmodbuspp-doc 
 
