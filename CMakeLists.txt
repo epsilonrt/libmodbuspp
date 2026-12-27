@@ -78,8 +78,6 @@ find_package(Threads REQUIRED)
 # libmodbus of the system, if any, is not used
 include(BundledLibmodbus)
 
-find_package(Gzip)
-
 # The JSON library is only made of headers
 if(MODBUSPP_USE_EXTERNAL_JSON)
   find_package(nlohmann_json 3.2.0 REQUIRED)
@@ -97,9 +95,6 @@ else()
     endif()
   endif()
 endif()
-
-include (GetDate)
-GetDate(DATE_)
 
 include (GitVersion)
 GetGitVersion(MODBUSPP_VERSION)
