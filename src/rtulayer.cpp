@@ -152,6 +152,13 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
+  bool RtuLayer::setCustomRts (CustomRts callback) {
+    PIMP_D (RtuLayer);
+
+    return modbus_rtu_set_custom_rts (d->ctx, callback) == 0;
+  }
+
+  // ---------------------------------------------------------------------------
   const std::string & RtuLayer::port() const {
 
     return connection();
@@ -182,8 +189,13 @@ namespace Modbus {
   int RtuLayer::sendRawMessage (const Message * msg) {
     PIMP_D (const RtuLayer);
 #if defined(_WIN32)
-    errno = ENOTSUP;
-    return -1;
+    // The port can only be written by libmodbus, which adds the CRC itself
+    if (msg->aduSize() < 4) {
+      errno = EINVAL;
+      return -1;
+    }
+    return modbus_send_raw_request (d->ctx, msg->adu(),
+                                    static_cast<int> (msg->aduSize()) - 2);
 #else
 #if MODBUSPP_HAVE_TIOCM_RTS
     if (rts() != RtsNone) {

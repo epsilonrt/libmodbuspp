@@ -15,7 +15,7 @@
 # along with the libmodbuspp Project.  If not, see <http://www.gnu.org/licenses/>.
 # modbuspp/dev CMakeLists.txt
 
-cmake_minimum_required(VERSION 3.0)
+cmake_minimum_required(VERSION 3.16)
 
 # set packaging dir
 if(NOT CPACK_PACKAGE_DIRECTORY)
