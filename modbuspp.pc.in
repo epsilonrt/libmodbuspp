@@ -1,16 +1,15 @@
 prefix=@CMAKE_INSTALL_PREFIX@
 exec_prefix=${prefix}
-bindir=@INSTALL_BIN_DIR@
-libdir=@INSTALL_LIB_DIR@
-includedir=@INSTALL_INCLUDE_DIR@
-ldflags_other=@MODBUSPP_LDFLAGS_PKGCONFIG@
-cflags_other=@MODBUSPP_CFLAGS_PKGCONFIG@
+bindir=@PKGCONFIG_BIN_DIR@
+libdir=@PKGCONFIG_LIB_DIR@
+includedir=@PKGCONFIG_INCLUDE_DIR@
 
 Name: lib@PROJECT_NAME@
 Description: @PROJECT_DESCRIPTION@
 URL: https://github.com/epsilonrt/libmodbuspp
 Version: @MODBUSPP_VERSION@
 Requires: 
-Libs: -L${libdir} -lmodbuspp ${ldflags_other}
-Cflags: -I${includedir} ${cflags_other}
+Libs: -L${libdir} -lmodbuspp @PKGCONFIG_LIBS@
+Libs.private: @PKGCONFIG_LIBS_PRIVATE@
+Cflags: -I${includedir}
 

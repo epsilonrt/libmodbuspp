@@ -151,9 +151,32 @@ namespace Modbus {
       bool setRtsDelay (int us);
 
       /**
+       * @brief Function that changes the direction of the RS485 driver
+       *
+       * @param ctx context of the layer, the one returned by @b context()
+       * @param on true before sending, false after, or the opposite with
+       * @b RtsDown
+       */
+      typedef void (*CustomRts) (modbus_t * ctx, int on);
+
+      /**
+       * @brief Replace the control of the RTS signal by a custom function
+       *
+       * For example to drive the direction of a RS485 transceiver with a GPIO.
+       * It is used once the RTS mode is enabled with setRts(), which calls it
+       * a first time.
+       *
+       * @return true if successful.
+       * Otherwise it shall return false and set errno, to @b ENOTSUP if the
+       * system has no RTS control (Windows).
+       * @sa setRts()
+       */
+      bool setCustomRts (CustomRts callback);
+
+      /**
        * @overload
        *
-       * @warning This function is not supported by Windows !
+       * @note On Windows, the CRC of the message is always recalculated.
        */
       virtual int sendRawMessage (const Message * msg);
       

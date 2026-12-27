@@ -34,7 +34,11 @@ function(GetGitVersion _prefix)
   set (${_prefix}_FOUND FALSE PARENT_SCOPE)
   set (ret 1)
 
-  if(GIT_FOUND)
+  # Only in the source archives of the releases, which have no git history
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt")
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" str LIMIT_COUNT 1)
+    set (ret 0)
+  elseif(GIT_FOUND)
     execute_process(COMMAND ${GIT_EXECUTABLE} describe 
       RESULT_VARIABLE ret OUTPUT_VARIABLE str OUTPUT_STRIP_TRAILING_WHITESPACE 
       ERROR_QUIET)

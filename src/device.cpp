@@ -336,6 +336,28 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
+  bool Device::enableQuirks (unsigned int mask) {
+
+    if (isValid()) {
+      PIMP_D (Device);
+
+      return modbus_enable_quirks (d->ctx(), mask) == 0;
+    }
+    throw std::runtime_error ("Backend not set !");
+  }
+
+  // ---------------------------------------------------------------------------
+  bool Device::disableQuirks (unsigned int mask) {
+
+    if (isValid()) {
+      PIMP_D (Device);
+
+      return modbus_disable_quirks (d->ctx(), mask) == 0;
+    }
+    throw std::runtime_error ("Backend not set !");
+  }
+
+  // ---------------------------------------------------------------------------
   bool Device::debug () const {
     PIMP_D (const Device);
 

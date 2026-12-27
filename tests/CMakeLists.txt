@@ -15,28 +15,34 @@
 # along with the libmodbuspp Project.  If not, see <http://www.gnu.org/licenses/>.
 
 # modbuspp tests CMakeLists.txt
-cmake_minimum_required(VERSION 3.0)
+cmake_minimum_required(VERSION 3.16)
 
-include(SubDirList)
-SUBDIRLIST(TESTS ${CMAKE_CURRENT_SOURCE_DIR})
+# Tests without any hardware ---------------------------------------------------
+set(tests test-api test-tcp-loopback)
+if(UNIX)
+  # They need pseudo-terminals
+  list(APPEND tests test-rtu-multi-slaves)
+endif()
 
-find_package(modbuspp CONFIG)
-
-add_custom_target(build_and_test ${CMAKE_CTEST_COMMAND} -V)
-link_directories(${MODBUSPP_LIBRARY_DIRS})
-
-foreach(test ${TESTS})
-  message (STATUS " add test ${test}")
-  # create an executable, which instantiates a runner from UnitTest++
+foreach(test ${tests})
   add_executable(${test} ${test}/main.cpp)
-  add_dependencies(${test} modbuspp-shared)
-
-  # depending on the framework, you need to link to it
-  target_link_libraries(${test} ${MODBUSPP_LIBRARIES} ${UNITTESTPP_LIBRARIES})
-  target_compile_options(${test} PUBLIC ${MODBUSPP_CFLAGS} ${UNITTESTPP_CFLAGS})
-
-  # now register the executable with CTest
+  target_link_libraries(${test} PRIVATE modbuspp::modbuspp)
   add_test(NAME ${test} COMMAND ${test})
+  set_tests_properties(${test} PROPERTIES TIMEOUT 60)
 endforeach()
+if(WIN32)
+  # Windows looks for the DLL in the directory of the program
+  set_target_properties(${tests} modbuspp-shared PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
 
-add_dependencies(build_and_test modbuspp-shared)
+# Tests with a slave on /dev/ttyUSB0 -------------------------------------------
+if(MODBUSPP_HARDWARE_TESTS)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(UNITTESTPP REQUIRED IMPORTED_TARGET UnitTest++>=2.0.0)
+  foreach(test unit-test-device unit-test-server)
+    add_executable(${test} ${test}/main.cpp)
+    target_link_libraries(${test} PRIVATE modbuspp::modbuspp PkgConfig::UNITTESTPP)
+    add_test(NAME ${test} COMMAND ${test})
+  endforeach()
+endif()

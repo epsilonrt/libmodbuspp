@@ -1,0 +1,95 @@
+# To run by hand before a release of libmodbuspp: tries the latest release of
+# libmodbus with our patches. If it works, a pull request moves the submodule to
+# it. Otherwise the recorded version, the last that worked, is kept and an issue
+# is opened.
+name: Prepare release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    outputs:
+      latest: ${{ steps.find.outputs.latest }}
+      new: ${{ steps.find.outputs.new }}
+    steps:
+    - uses: actions/checkout@v4
+    - id: find
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        latest=$(gh api repos/stephane/libmodbus/releases/latest --jq .tag_name)
+        [[ $latest =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "unexpected tag: $latest"; exit 1; }
+        sha=$(gh api "repos/stephane/libmodbus/commits/$latest" --jq .sha)
+        recorded=$(git rev-parse HEAD:3rdparty/libmodbus)
+        echo "latest=$latest" >> "$GITHUB_OUTPUT"
+        if [ "$sha" = "$recorded" ]; then
+          echo "new=false" >> "$GITHUB_OUTPUT"
+          echo "libmodbus $latest is already used, ready for a release" >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "new=true" >> "$GITHUB_OUTPUT"
+          echo "libmodbus $latest is available, trying it" >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+  try:
+    needs: find
+    if: needs.find.outputs.new == 'true'
+    uses: ./.github/workflows/ci_build.yml
+    with:
+      libmodbus_ref: ${{ needs.find.outputs.latest }}
+
+  propose:
+    needs: [ find, try ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LATEST: ${{ needs.find.outputs.latest }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: dev
+    - name: Propose the new version
+      run: |
+        branch=build/libmodbus-$LATEST
+        git submodule update --init --depth 1 3rdparty/libmodbus
+        git -C 3rdparty/libmodbus fetch --depth 1 origin "refs/tags/$LATEST"
+        git -C 3rdparty/libmodbus checkout -q FETCH_HEAD
+        if git diff --quiet; then echo "dev already uses $LATEST"; exit 0; fi
+        git switch -c "$branch"
+        git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -am "build: use libmodbus $LATEST"
+        git push --force origin "$branch"
+        [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[]')" ] ||
+          gh pr create --base dev --head "$branch" --title "build: use libmodbus $LATEST" \
+            --body "Our patches apply to libmodbus $LATEST, and the tests pass on Linux, macOS and Windows: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  report:
+    needs: [ find, try ]
+    if: failure() && needs.try.result == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LATEST: ${{ needs.find.outputs.latest }}
+    steps:
+    - name: Report the failure
+      run: |
+        title="libmodbus $LATEST does not work with our patches"
+        body="The recorded version of libmodbus is kept: a release of libmodbuspp is still possible with it. The files of patches/libmodbus may have to be updated. Log: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        number=$(gh issue list --state open --limit 200 --json number,title \
+          | jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty')
+        if [ -n "$number" ]; then
+          gh issue comment "$number" --body "$body"
+        else
+          gh issue create --title "$title" --body "$body"
+        fi

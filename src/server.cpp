@@ -19,10 +19,8 @@
 #include <sstream>
 #ifdef _WIN32
 # include <winsock2.h>
-# if defined(SD_BOTH) && ! defined(SHUT_RDWR)
-#   define SHUT_RDWR SD_BOTH
-# endif
 #else
+# include <sys/select.h>
 # include <sys/socket.h>
 # include <fcntl.h>
 # include <unistd.h>
@@ -183,10 +181,9 @@ namespace Modbus {
   void Server::terminate () {
     PIMP_D (Server);
 
-    if (d->sock != -1) {
-
-      ::shutdown (d->sock, SHUT_RDWR);
-    }
+    // Wakes up the receiving thread, on every system: closing or shutting down a
+    // socket used by another thread only does it on Linux
+    d->stopping = true;
 
     if (isRunning()) {
 
@@ -233,7 +230,7 @@ namespace Modbus {
 
   // ---------------------------------------------------------------------------
   Server::Private::Private (Server * q) :
-    Device::Private (q), sock (-1), req (0) {}
+    Device::Private (q), sock (-1), stopping (false), req (0) {}
 
   // ---------------------------------------------------------------------------
   Server::Private::~Private() = default;
@@ -287,6 +284,8 @@ namespace Modbus {
   // ---------------------------------------------------------------------------
   bool Server::Private::open() {
     bool isOk = false;
+
+    stopping = false;
 
     switch (backend->net()) {
 
@@ -401,15 +400,76 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
+  // Waits for data, or a connection, on fd until the server stops.
+  // Without limit if timeout_ms is 0.
+  // returns 1 if fd is readable, 0 if the server is stopping, -1 on error
+  int Server::Private::waitReadable (int fd, long timeout_ms) const {
+    auto start = std::chrono::steady_clock::now();
+
+    while (!stopping) {
+      fd_set rset;
+      struct timeval tv;
+
+      FD_ZERO (&rset);
+      FD_SET (fd, &rset);
+      tv.tv_sec = 0;
+      tv.tv_usec = 50000;
+
+      int rc = ::select (fd + 1, &rset, NULL, NULL, &tv);
+      if (rc > 0) {
+
+        return 1;
+      }
+#ifndef _WIN32
+      if (rc < 0 && errno != EINTR) {
+
+        return -1;
+      }
+#else
+      if (rc < 0) {
+
+        errno = EBADF;
+        return -1;
+      }
+#endif
+      if (timeout_ms > 0 &&
+          std::chrono::steady_clock::now() - start >= std::chrono::milliseconds (timeout_ms)) {
+
+        errno = ETIMEDOUT;
+        return -1;
+      }
+    }
+    return 0;
+  }
+
+  // ---------------------------------------------------------------------------
   // static
   int Server::Private::receive (Private * d) {
     int rc;
     if ( (d->backend->net() == Tcp) && !d->isConnected()) {
 
-      // accept blocking call !
+      rc = d->waitReadable (d->sock, 0);
+      if (rc <= 0) {
+
+        return rc;
+      }
       if (modbus_tcp_pi_accept (d->ctx(), &d->sock) < 0) {
 
         return -1;
+      }
+    }
+#ifdef _WIN32
+    // A serial port is not a socket on Windows
+    if (d->backend->net() == Tcp)
+#endif
+    {
+      uint32_t sec = 0, usec = 0;
+
+      modbus_get_indication_timeout (d->ctx(), &sec, &usec);
+      rc = d->waitReadable (modbus_get_socket (d->ctx()), sec * 1000L + (usec + 999) / 1000);
+      if (rc <= 0) {
+
+        return rc;
       }
     }
     d->req->clear();

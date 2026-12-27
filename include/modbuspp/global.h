@@ -20,7 +20,11 @@
 #include <cstddef>
 #include <cerrno>
 #include <sys/types.h>
-#include <modbus.h>
+// The libmodbus included in libmodbuspp, not the one of the system
+#ifndef MODBUS_STATIC
+#define MODBUS_STATIC
+#endif
+#include <modbuspp/libmodbus/modbus.h>
 #include <modbuspp/pimp.h>
 
 /**
@@ -109,6 +113,19 @@ namespace Modbus {
     RtsUp = MODBUS_RTU_RTS_UP, ///< RTS flag ON during communication, OFF outside.
     RtsDown = MODBUS_RTU_RTS_DOWN, ///< RTS flag OFF during communication, ON outside.
     UnknownRts = Unknown   ///< Unknown RTS mode.
+  };
+
+  /**
+   * @enum Quirk
+   * @brief Deviations from the Modbus specification, can be combined with |
+   *
+   * @sa Device::enableQuirks()
+   */
+  enum Quirk {
+    QuirkNone = MODBUS_QUIRK_NONE,
+    QuirkMaxSlave = MODBUS_QUIRK_MAX_SLAVE, ///< Allows slave addresses from 248 to 255
+    QuirkReplyToBroadcast = MODBUS_QUIRK_REPLY_TO_BROADCAST, ///< Replies to broadcast requests
+    QuirkAll = MODBUS_QUIRK_ALL
   };
 
   /**
