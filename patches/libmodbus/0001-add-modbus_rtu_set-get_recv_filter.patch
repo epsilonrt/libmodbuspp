@@ -1,0 +1,127 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Sun, 27 Dec 2026 18:19:33 +0100
+Subject: [PATCH 1/2] add modbus_rtu_set/get_recv_filter
+
+An RTU server with several slaves, or a router, must receive the requests
+sent to any slave. See https://github.com/stephane/libmodbus/pull/523
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+---
+ src/modbus-rtu-private.h |  4 ++++
+ src/modbus-rtu.c         | 28 +++++++++++++++++++++++++++-
+ src/modbus-rtu.h         |  5 +++++
+ 3 files changed, 36 insertions(+), 1 deletion(-)
+
+diff --git a/src/modbus-rtu-private.h b/src/modbus-rtu-private.h
+index bf67816..304f833 100644
+--- a/src/modbus-rtu-private.h
++++ b/src/modbus-rtu-private.h
+@@ -2,6 +2,8 @@
+  * Copyright © Stéphane Raimbault <stephane.raimbault@gmail.com>
+  *
+  * SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: add modbus_rtu_recv_filter
+  */
+ 
+ #ifndef MODBUS_RTU_PRIVATE_H
+@@ -82,6 +84,8 @@ typedef struct _modbus_rtu {
+ #endif
+     /* To handle many slaves on the same link */
+     int confirmation_to_ignore;
++    /* To receive the requests sent to any slave */
++    int disable_receive_filter;
+ } modbus_rtu_t;
+ 
+ #endif /* MODBUS_RTU_PRIVATE_H */
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index 87e0887..be1f31e 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -2,6 +2,8 @@
+  * Copyright © Stéphane Raimbault <stephane.raimbault@gmail.com>
+  *
+  * SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: add modbus_rtu_recv_filter
+  */
+ 
+ #include <errno.h>
+@@ -379,6 +381,7 @@ static int _modbus_rtu_check_integrity(modbus_t *ctx, uint8_t *msg, const int ms
+     uint16_t crc_calculated;
+     uint16_t crc_received;
+     int slave = msg[0];
++    modbus_rtu_t *ctx_rtu = ctx->backend_data;
+ 
+     crc_calculated = crc16(msg, msg_length - 2);
+     crc_received = (msg[msg_length - 1] << 8) | msg[msg_length - 2];
+@@ -400,7 +403,8 @@ static int _modbus_rtu_check_integrity(modbus_t *ctx, uint8_t *msg, const int ms
+     }
+ 
+     /* Filter on the Modbus unit identifier (slave) in RTU mode */
+-    if (slave != ctx->slave && slave != MODBUS_BROADCAST_ADDRESS) {
++    if (slave != ctx->slave && slave != MODBUS_BROADCAST_ADDRESS &&
++        !ctx_rtu->disable_receive_filter) {
+         if (ctx->debug) {
+             printf("Request for slave %d ignored (not %d)\n", slave, ctx->slave);
+         }
+@@ -1161,6 +1165,27 @@ int modbus_rtu_set_rts_delay(modbus_t *ctx, int us)
+     }
+ }
+ 
++int modbus_rtu_get_recv_filter(modbus_t *ctx)
++{
++    if (ctx == NULL || ctx->backend->backend_type != _MODBUS_BACKEND_TYPE_RTU) {
++        errno = EINVAL;
++        return -1;
++    }
++
++    return !((modbus_rtu_t *) ctx->backend_data)->disable_receive_filter;
++}
++
++int modbus_rtu_set_recv_filter(modbus_t *ctx, int on)
++{
++    if (ctx == NULL || ctx->backend->backend_type != _MODBUS_BACKEND_TYPE_RTU) {
++        errno = EINVAL;
++        return -1;
++    }
++
++    ((modbus_rtu_t *) ctx->backend_data)->disable_receive_filter = !on;
++    return 0;
++}
++
+ static void _modbus_rtu_close(modbus_t *ctx)
+ {
+     /* Restore line settings and close file descriptor in RTU mode */
+@@ -1394,6 +1419,7 @@ modbus_new_rtu(const char *device, int baud, char parity, int data_bit, int stop
+ #endif
+ 
+     ctx_rtu->confirmation_to_ignore = FALSE;
++    ctx_rtu->disable_receive_filter = FALSE;
+ 
+     return ctx;
+ }
+diff --git a/src/modbus-rtu.h b/src/modbus-rtu.h
+index 8e89e73..3c03e50 100644
+--- a/src/modbus-rtu.h
++++ b/src/modbus-rtu.h
+@@ -2,6 +2,8 @@
+  * Copyright © Stéphane Raimbault <stephane.raimbault@gmail.com>
+  *
+  * SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: add modbus_rtu_recv_filter
+  */
+ 
+ #ifndef MODBUS_RTU_H
+@@ -38,6 +40,9 @@ MODBUS_API int modbus_rtu_set_custom_rts(modbus_t *ctx,
+ MODBUS_API int modbus_rtu_set_rts_delay(modbus_t *ctx, int us);
+ MODBUS_API int modbus_rtu_get_rts_delay(modbus_t *ctx);
+ 
++MODBUS_API int modbus_rtu_set_recv_filter(modbus_t *ctx, int on);
++MODBUS_API int modbus_rtu_get_recv_filter(modbus_t *ctx);
++
+ MODBUS_END_DECLS
+ 
+ #endif /* MODBUS_RTU_H */

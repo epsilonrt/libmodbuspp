@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Sun, 27 Dec 2026 18:19:33 +0100
+Subject: [PATCH 2/2] add MODBUS_STATIC to build without a DLL
+
+With MSVC, the functions were always imported from or exported to a DLL.
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+---
+ src/modbus.h | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/src/modbus.h b/src/modbus.h
+index 237d3e1..128768f 100644
+--- a/src/modbus.h
++++ b/src/modbus.h
+@@ -2,6 +2,8 @@
+  * Copyright © Stéphane Raimbault <stephane.raimbault@gmail.com>
+  *
+  * SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: add MODBUS_STATIC
+  */
+ 
+ #ifndef MODBUS_H
+@@ -21,7 +23,7 @@
+ 
+ #include "modbus-version.h"
+ 
+-#if defined(_MSC_VER)
++#if defined(_MSC_VER) && !defined(MODBUS_STATIC)
+ # if defined(DLLBUILD)
+ /* define DLLBUILD when building the DLL */
+ #  define MODBUS_API __declspec(dllexport)
