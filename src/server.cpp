@@ -26,6 +26,7 @@
 # include <unistd.h>
 #endif
 #include "server_p.h"
+#include "linesilence_p.h"
 #include "config.h"
 
 using json = nlohmann::json;
@@ -368,7 +369,9 @@ namespace Modbus {
               }
             }
 
+            LineSilence::wait (*backend);
             rc = modbus_reply (ctx(), req->adu(), rc, slv->map());
+            LineSilence::sent (*backend, rc);
             if (rc >= 0) {
 
               if (slv->afterReplyCallback()) {
@@ -474,6 +477,7 @@ namespace Modbus {
     }
     d->req->clear();
     rc = modbus_receive (d->ctx(), d->req->adu());
+    LineSilence::received (*d->backend);
     if (rc > 0) {
 
       d->req->setAduSize (rc);
