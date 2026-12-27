@@ -292,20 +292,25 @@ The source code of this program is searchable in the examples folder
 
 The syntax of JSON files is described in the page [JSON](https://github.com/epsilonrt/libmodbuspp/blob/master/doc/modbuspp_json.md) of the documentation.
 
-### Note on routing libmodbus in RTU
+### Note on routing in RTU
 
-libmodbus does not support routing in RTU, in fact, only messages intended for a 
-single slave (that of the context) or broadcast are processed.  
-The author of libmodbus, Stéphane, justifies this choice in his terms:  
-_"Filter on the Modbus unit identifier (slave) in RTU mode to avoid useless CRC computing."_  
-To benefit from the routing capacity of the Router and Server classes in RTU, 
-you must therefore use the fork of libmodbus named **libmodbusepsi**.  
-In this fork released from the [epsilonrt.fr](http://apt.epsilonrt.fr) 
-repository, filtering can be disabled (with _modbus_rtu_set_recv_filter()_).    
-Thus, it is the Server class which performs this filtering (after checking the 
-CRC therefore). Effectively, this has the effect of loading the microprocessor, 
-but, at present, the computing power of our machines is such that it does not 
-pose a problem.
+The original libmodbus only receives, in RTU, the requests sent to one slave
+(that of the context) or to all (broadcast). A server with several slaves, or a
+router, needs all the requests. libmodbuspp therefore includes its own copy of
+libmodbus, with a patch that adds _modbus_rtu_set_recv_filter()_: the Server
+class does the filtering, after checking the CRC. No fork of libmodbus has to be
+installed any more.
+
+### The libmodbus included in libmodbuspp
+
+The libmodbus of the system, if there is one, is neither used nor modified.
+Two consequences:
+
+* `libmodbuspp.so` does not export the C functions `modbus_*`. A program that
+  calls them on `context()` must use the C++ methods instead, for example
+  `Device::enableQuirks()` or `RtuLayer::setCustomRts()`.
+* The static library contains these functions: do not link it with another
+  libmodbus in the same program.
 
 ## Quickstart guide
 
@@ -324,7 +329,28 @@ so you should do the following :
 
 This repository provides Piduino packages for `amd64`, `armhf` and `arm64` architectures.  
 
-If you want to build from sources, you can follow the [Wiki](https://github.com/epsilonrt/libmodbuspp/wiki/Build-from-source).
+### Build from sources
+
+You need git, CMake 3.16 or later and a C/C++ compiler: GCC or Clang on Linux and
+macOS, Visual Studio or MinGW-w64 on Windows. The commands are the same everywhere:
+
+    git clone --recursive https://github.com/epsilonrt/libmodbuspp.git
+    cd libmodbuspp
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+    cmake --build build --config Release
+    ctest --test-dir build -C Release
+    cmake --install build --config Release
+
+Add `-DMODBUSPP_WITH_STATIC=ON` to also build the static library. The archives
+"Source code" of GitHub do not contain the submodules, use the `-full.tar.gz` one
+of the release.
+
+In the `CMakeLists.txt` of your project:
+
+```cmake
+find_package(modbuspp CONFIG REQUIRED)
+target_link_libraries(my-program PRIVATE modbuspp::modbuspp) # or modbuspp::modbuspp-static
+```
 
 ### How To build an example ?
 
@@ -435,3 +461,17 @@ When the Master receives the Slave response, the function code field is used by
 the Slave to indicate either an error-free response or an exception response. 
 The Slave echoes to the request of the initial function code in the case of a 
 normal response.
+
+## Making a release
+
+1. Run the **Prepare release** workflow on GitHub. It tries the latest release of
+   libmodbus with our patches. If it works, it opens a pull request that moves the
+   submodule to it. If not, it opens an issue, and the recorded version, the last
+   that worked, stays in use.
+2. Merge `dev` into `master`, then push an annotated tag: `git tag -a vX.Y.Z`.
+
+## License
+
+libmodbuspp is published under the LGPL-2.1-or-later license. It includes
+[libmodbus](https://libmodbus.org/), Copyright © Stéphane Raimbault, published
+under the same license and modified by the patches of [patches/libmodbus](patches/libmodbus).
