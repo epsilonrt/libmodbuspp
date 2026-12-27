@@ -1,0 +1,148 @@
+name: Build Linux Package
+
+on:
+  push:
+    branches: [ master, dev ]
+    tags:
+      - 'v*.*.*'
+  pull_request:
+    branches: [ master, dev ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Cancel redundant runs of the same pull request
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Build the Debian packages (one per CPack component) in a Debian bookworm container
+  package-linux:
+    name: package-linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            platform: linux/amd64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            platform: linux/arm64
+          - arch: armhf
+            runner: ubuntu-24.04-arm
+            platform: linux/arm/v7
+
+    steps:
+    # The full history (with tags) is required: the version comes from 'git describe'
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    # On a tag run, actions/checkout turns the annotated tag into a lightweight one,
+    # which 'git describe' ignores
+    - name: Fetch annotated tags
+      run: git fetch --force --tags origin
+
+    - name: Fetch the JSON library
+      run: git submodule update --init --depth 1 3rdparty/json
+
+    # Some of the arm64 runners do not run 32-bit ARM code natively: QEMU is used there
+    - name: Check that 32-bit ARM code runs natively
+      id: arm32
+      if: matrix.arch == 'armhf'
+      run: |
+        if docker run --rm --platform linux/arm/v7 busybox true; then
+          echo "native=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "32-bit ARM code does not run natively on this runner, QEMU is used"
+          echo "native=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Set up QEMU
+      if: matrix.arch == 'armhf' && steps.arm32.outputs.native != 'true'
+      uses: docker/setup-qemu-action@v3
+      with:
+        platforms: arm
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Build Docker image
+      uses: docker/build-push-action@v6
+      with:
+        context: .github/docker
+        platforms: ${{ matrix.platform }}
+        tags: modbuspp-build:latest
+        load: true
+        cache-from: type=gha,scope=${{ matrix.arch }}
+        cache-to: type=gha,scope=${{ matrix.arch }},mode=max
+
+    # linux32 makes uname report a 32-bit ARM machine on a 64-bit kernel; QEMU does it itself
+    - name: Build and package
+      env:
+        PLATFORM: ${{ matrix.platform }}
+        PREFIX: ${{ steps.arm32.outputs.native == 'true' && 'linux32' || '' }}
+      run: |
+        docker run --rm --platform "$PLATFORM" -v "$GITHUB_WORKSPACE:/workspace" \
+          modbuspp-build:latest $PREFIX .github/scripts/build-packages
+
+    - name: Check packages
+      id: pkg
+      env:
+        ARCH: ${{ matrix.arch }}
+        TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      run: |
+        .github/scripts/check-packages "$ARCH" "$TAG" | tee check.log
+        echo "version=$(tail -n 1 check.log)" >> "$GITHUB_OUTPUT"
+
+    - name: Upload Debian packages artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: modbuspp_${{ steps.pkg.outputs.version }}_linux_${{ matrix.arch }}
+        path: build/*.deb
+        if-no-files-found: error
+
+  # Publish the packages in the GitHub release, only for a tag vX.Y.Z carried by master
+  publish-release:
+    name: publish-release
+    needs: package-linux
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Check tag is on master
+      id: check_branch
+      run: |
+        if git branch -r --contains "$GITHUB_SHA" | grep -qx ' *origin/master'; then
+          echo "ON_MASTER=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "Tag is not on master, skipping release"
+          echo "ON_MASTER=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Download packages
+      if: steps.check_branch.outputs.ON_MASTER == 'true'
+      uses: actions/download-artifact@v4
+      with:
+        pattern: modbuspp_*_linux_*
+        merge-multiple: true
+        path: dist
+
+    - name: Upload to Release
+      if: steps.check_branch.outputs.ON_MASTER == 'true'
+      uses: softprops/action-gh-release@v2
+      with:
+        files: dist/*.deb
+        generate_release_notes: true
+        draft: false
+        prerelease: false

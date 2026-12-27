@@ -1,0 +1,39 @@
+#!/bin/bash
+# Check the Debian packages of build/: check-packages arch [tag]
+# The package version is written on the last line.
+set -euo pipefail
+arch=$1 tag=${2:-}
+dir=build
+fail() { echo "Error: $*" >&2; exit 1; }
+
+version=$(dpkg-deb -f "$dir"/libmodbuspp_*_"$arch".deb Version)
+# Version used by CMake when 'git describe' finds no annotated tag
+[ "$version" != 1.0.0 ] || fail "version 1.0.0 looks like the git describe fallback"
+# A release tag vX.Y.Z must give a package version X.Y.Z
+[ -z "$tag" ] || [ "$version" = "${tag#v}" ] ||
+  fail "tag $tag does not match package version $version (is it an annotated tag vX.Y.Z?)"
+
+expected=$(printf '%s\n' libmodbuspp{,-dev,-doc}"_${version}_$arch.deb" | sort)
+found=$(cd "$dir" && ls -- *.deb | sort)
+[ "$found" = "$expected" ] || fail "unexpected package list: $found"
+
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+for name in $expected; do
+  deb=$dir/$name
+  echo "=== $name"
+  dpkg-deb --info "$deb"
+  dpkg-deb --contents "$deb" > "$tmp/contents"
+  head -n 40 "$tmp/contents"
+  [ "$(dpkg-deb -f "$deb" Architecture)" = "$arch" ] || fail "$name is not an $arch package"
+  if grep -q ' \./usr/local/' "$tmp/contents"; then fail "$name installs files under /usr/local"; fi
+done
+
+# CMake silently falls back to libmodbus when libmodbusepsi is missing
+dpkg-deb -f "$dir/libmodbuspp_${version}_$arch.deb" Depends | grep -q 'libmodbusepsi5' ||
+  fail "libmodbuspp does not depend on libmodbusepsi5"
+dpkg-deb -f "$dir/libmodbuspp-dev_${version}_$arch.deb" Depends | grep -q 'libmodbusepsi-dev' ||
+  fail "libmodbuspp-dev does not depend on libmodbusepsi-dev"
+dpkg-deb -x "$dir/libmodbuspp-dev_${version}_$arch.deb" "$tmp/dev"
+grep -q -- '-lmodbusepsi' "$tmp/dev/usr/lib/pkgconfig/modbuspp.pc" ||
+  fail "modbuspp.pc does not link programs to libmodbusepsi"
+echo "$version"
