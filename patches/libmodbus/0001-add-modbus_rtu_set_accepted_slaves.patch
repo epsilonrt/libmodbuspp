@@ -1,0 +1,151 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Mon, 28 Dec 2026 16:36:51 +0100
+Subject: [PATCH 1/6] add modbus_rtu_set_accepted_slaves
+
+An RTU server with several slaves, or a gateway that calls modbus_proxy(),
+must receive the requests sent to several addresses. The other addresses
+are still filtered, so that the responses of the other slaves of the line
+are still ignored. See https://github.com/stephane/libmodbus/pull/523
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+---
+ src/modbus-rtu-private.h |  6 ++++++
+ src/modbus-rtu.c         | 45 +++++++++++++++++++++++++++++++++++++++-
+ src/modbus-rtu.h         |  5 +++++
+ 3 files changed, 55 insertions(+), 1 deletion(-)
+
+diff --git a/src/modbus-rtu-private.h b/src/modbus-rtu-private.h
+index bf67816..ce91325 100644
+--- a/src/modbus-rtu-private.h
++++ b/src/modbus-rtu-private.h
+@@ -2,6 +2,8 @@
+  * Copyright © Stéphane Raimbault <stephane.raimbault@gmail.com>
+  *
+  * SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: accept several slave addresses
+  */
+ 
+ #ifndef MODBUS_RTU_PRIVATE_H
+@@ -82,6 +84,10 @@ typedef struct _modbus_rtu {
+ #endif
+     /* To handle many slaves on the same link */
+     int confirmation_to_ignore;
++    /* Set of the slave addresses accepted by a server, one bit per address */
++    uint8_t accepted_slaves[32];
++    /* FALSE: only the slave of the context is accepted */
++    int has_accepted_slaves;
+ } modbus_rtu_t;
+ 
+ #endif /* MODBUS_RTU_PRIVATE_H */
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index 87e0887..593cbe0 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -2,6 +2,8 @@
+  * Copyright © Stéphane Raimbault <stephane.raimbault@gmail.com>
+  *
+  * SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: accept several slave addresses
+  */
+ 
+ #include <errno.h>
+@@ -371,6 +373,19 @@ static int _modbus_rtu_pre_check_confirmation(modbus_t *ctx,
+     }
+ }
+ 
++static int _modbus_rtu_is_accepted(modbus_t *ctx, int slave)
++{
++    modbus_rtu_t *ctx_rtu = ctx->backend_data;
++
++    if (slave == MODBUS_BROADCAST_ADDRESS) {
++        return TRUE;
++    }
++    if (ctx_rtu->has_accepted_slaves) {
++        return (ctx_rtu->accepted_slaves[slave / 8] >> (slave % 8)) & 1;
++    }
++    return slave == ctx->slave;
++}
++
+ /* The check_crc16 function shall return 0 if the message is ignored and the
+    message length if the CRC is valid. Otherwise it shall return -1 and set
+    errno to EMBBADCRC. */
+@@ -400,7 +415,7 @@ static int _modbus_rtu_check_integrity(modbus_t *ctx, uint8_t *msg, const int ms
+     }
+ 
+     /* Filter on the Modbus unit identifier (slave) in RTU mode */
+-    if (slave != ctx->slave && slave != MODBUS_BROADCAST_ADDRESS) {
++    if (!_modbus_rtu_is_accepted(ctx, slave)) {
+         if (ctx->debug) {
+             printf("Request for slave %d ignored (not %d)\n", slave, ctx->slave);
+         }
+@@ -1161,6 +1176,33 @@ int modbus_rtu_set_rts_delay(modbus_t *ctx, int us)
+     }
+ }
+ 
++/* Defines the slave addresses whose requests are received by a server: it can
++   answer for several slaves, or forward their requests with modbus_proxy().
++   The exchanges of the other slaves of the line are ignored.
++   If nb is zero, only the requests to the slave of the context are received,
++   which is the default. */
++int modbus_rtu_set_accepted_slaves(modbus_t *ctx, const uint8_t *slaves, int nb)
++{
++    modbus_rtu_t *ctx_rtu;
++    uint8_t accepted[32] = {0};
++    int i;
++
++    if (ctx == NULL || ctx->backend->backend_type != _MODBUS_BACKEND_TYPE_RTU ||
++        nb < 0 || (nb > 0 && slaves == NULL)) {
++        errno = EINVAL;
++        return -1;
++    }
++
++    for (i = 0; i < nb; i++) {
++        accepted[slaves[i] / 8] |= 1 << (slaves[i] % 8);
++    }
++
++    ctx_rtu = ctx->backend_data;
++    memcpy(ctx_rtu->accepted_slaves, accepted, sizeof(accepted));
++    ctx_rtu->has_accepted_slaves = nb > 0;
++    return 0;
++}
++
+ static void _modbus_rtu_close(modbus_t *ctx)
+ {
+     /* Restore line settings and close file descriptor in RTU mode */
+@@ -1394,6 +1436,7 @@ modbus_new_rtu(const char *device, int baud, char parity, int data_bit, int stop
+ #endif
+ 
+     ctx_rtu->confirmation_to_ignore = FALSE;
++    ctx_rtu->has_accepted_slaves = FALSE;
+ 
+     return ctx;
+ }
+diff --git a/src/modbus-rtu.h b/src/modbus-rtu.h
+index 8e89e73..9acb835 100644
+--- a/src/modbus-rtu.h
++++ b/src/modbus-rtu.h
+@@ -2,6 +2,8 @@
+  * Copyright © Stéphane Raimbault <stephane.raimbault@gmail.com>
+  *
+  * SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: accept several slave addresses
+  */
+ 
+ #ifndef MODBUS_RTU_H
+@@ -38,6 +40,9 @@ MODBUS_API int modbus_rtu_set_custom_rts(modbus_t *ctx,
+ MODBUS_API int modbus_rtu_set_rts_delay(modbus_t *ctx, int us);
+ MODBUS_API int modbus_rtu_get_rts_delay(modbus_t *ctx);
+ 
++MODBUS_API int
++modbus_rtu_set_accepted_slaves(modbus_t *ctx, const uint8_t *slaves, int nb);
++
+ MODBUS_END_DECLS
+ 
+ #endif /* MODBUS_RTU_H */
+-- 
+2.39.5
+

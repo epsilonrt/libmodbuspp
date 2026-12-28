@@ -39,5 +39,14 @@ int main () {
   // CRC of the example of the Modbus specification
   const uint8_t frame[] = { 0x02, 0x07 };
   CHECK (RtuLayer::crc16 (frame, 2) == 0x4112);
+
+  // The reason of a failure is known on every system
+#ifdef _WIN32
+  Master missing (Rtu, "COM250", "19200E1");
+#else
+  Master missing (Rtu, "/dev/no-such-port", "19200E1");
+#endif
+  errno = 0;
+  CHECK (!missing.open() && errno == ENOENT);
   return 0;
 }

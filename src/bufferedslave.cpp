@@ -20,6 +20,15 @@
 namespace Modbus {
 
   // ---------------------------------------------------------------------------
+  // Returns true if nb elements from start are all in the block.
+  // When they are not, the device is not asked, and modbus_reply() answers with
+  // the right exception.
+  static bool isInBlock (int start, int nb, int blockStart, int blockSize) {
+
+    return nb >= 1 && start >= blockStart && start + nb <= blockStart + blockSize;
+  }
+
+  // ---------------------------------------------------------------------------
   //
   //                         BufferedSlave Class
   //
@@ -105,46 +114,50 @@ namespace Modbus {
         switch (req->function()) {
 
           case ReadCoils: {
-            start = std::max (start, d->map->start_bits);
-            start = std::min (start, d->map->start_bits + d->map->nb_bits - 1);
+            if (!isInBlock (start, nb, d->map->start_bits, d->map->nb_bits)) {
+
+              return 0;
+            }
             offset = start - d->map->start_bits;
-            nb = std::min (nb, (d->map->nb_bits - offset));
             bool * dest = reinterpret_cast <bool *> (&d->map->tab_bits[offset]);
 
-            return Slave::readCoils (start + pduAddressing() ? 0 : 1, dest, nb);
+            return Slave::readCoils (start + (pduAddressing() ? 0 : 1), dest, nb);
           }
           break;
 
           case ReadDiscreteInputs: {
-            start = std::max (start, d->map->start_input_bits);
-            start = std::min (start, d->map->start_input_bits + d->map->nb_input_bits - 1);
+            if (!isInBlock (start, nb, d->map->start_input_bits, d->map->nb_input_bits)) {
+
+              return 0;
+            }
             offset = start - d->map->start_input_bits;
-            nb = std::min (nb, (d->map->nb_input_bits - offset));
             bool * dest = reinterpret_cast <bool *> (&d->map->tab_input_bits[offset]);
 
-            return Slave::readDiscreteInputs (start + pduAddressing() ? 0 : 1, dest, nb);
+            return Slave::readDiscreteInputs (start + (pduAddressing() ? 0 : 1), dest, nb);
           }
           break;
 
           case ReadHoldingRegisters: {
-            start = std::max (start, d->map->start_registers);
-            start = std::min (start, d->map->start_registers + d->map->nb_registers - 1);
+            if (!isInBlock (start, nb, d->map->start_registers, d->map->nb_registers)) {
+
+              return 0;
+            }
             offset = start - d->map->start_registers;
-            nb = std::min (nb, (d->map->nb_registers - offset));
             uint16_t * dest = &d->map->tab_registers[offset];
 
-            return Slave::readRegisters (start + pduAddressing() ? 0 : 1, dest, nb);
+            return Slave::readRegisters (start + (pduAddressing() ? 0 : 1), dest, nb);
           }
           break;
 
           case ReadInputRegisters: {
-            start = std::max (start, d->map->start_input_registers);
-            start = std::min (start, d->map->start_input_registers + d->map->nb_input_registers - 1);
+            if (!isInBlock (start, nb, d->map->start_input_registers, d->map->nb_input_registers)) {
+
+              return 0;
+            }
             offset = start - d->map->start_input_registers;
-            nb = std::min (nb, (d->map->nb_input_registers - offset));
             uint16_t * dest = &d->map->tab_input_registers[offset];
 
-            return Slave::readInputRegisters (start + pduAddressing() ? 0 : 1, dest, nb);
+            return Slave::readInputRegisters (start + (pduAddressing() ? 0 : 1), dest, nb);
           }
           break;
 
@@ -152,10 +165,7 @@ namespace Modbus {
             d->idReport.resize (MaxPduLength, 0);
 
             nb = Slave::reportSlaveId (d->idReport.size(), d->idReport.data());
-            if (nb < 0) {
-
-              d->idReport.resize (nb);
-            }
+            d->idReport.resize (std::max (nb, 0));
             return nb;
           }
           break;
@@ -194,42 +204,48 @@ namespace Modbus {
         switch (req->function()) {
 
           case WriteSingleCoil: {
-            start = std::max (start, d->map->start_bits);
-            start = std::min (start, d->map->start_bits + d->map->nb_bits - 1);
+            if (!isInBlock (start, 1, d->map->start_bits, d->map->nb_bits)) {
+
+              return 0;
+            }
             offset = start - d->map->start_bits;
 
-            return Slave::writeCoil (start + pduAddressing() ? 0 : 1, d->map->tab_bits[offset] != 0);
+            return Slave::writeCoil (start + (pduAddressing() ? 0 : 1), d->map->tab_bits[offset] != 0);
           }
           break;
 
           case WriteMultipleCoils: {
-            start = std::max (start, d->map->start_bits);
-            start = std::min (start, d->map->start_bits + d->map->nb_bits - 1);
+            if (!isInBlock (start, nb, d->map->start_bits, d->map->nb_bits)) {
+
+              return 0;
+            }
             offset = start - d->map->start_bits;
-            nb = std::min (nb, (d->map->nb_bits - offset));
             bool * src = reinterpret_cast <bool *> (&d->map->tab_bits[offset]);
 
-            return Slave::writeCoils (start + pduAddressing() ? 0 : 1, src, nb);
+            return Slave::writeCoils (start + (pduAddressing() ? 0 : 1), src, nb);
           }
           break;
 
           case WriteSingleRegister: {
-            start = std::max (start, d->map->start_registers);
-            start = std::min (start, d->map->start_registers + d->map->nb_registers - 1);
+            if (!isInBlock (start, 1, d->map->start_registers, d->map->nb_registers)) {
+
+              return 0;
+            }
             offset = start - d->map->start_registers;
 
-            return Slave::writeRegister (start + pduAddressing() ? 0 : 1, d->map->tab_registers[offset]);
+            return Slave::writeRegister (start + (pduAddressing() ? 0 : 1), d->map->tab_registers[offset]);
           }
           break;
 
           case WriteMultipleRegisters: {
-            start = std::max (start, d->map->start_registers);
-            start = std::min (start, d->map->start_registers + d->map->nb_registers - 1);
+            if (!isInBlock (start, nb, d->map->start_registers, d->map->nb_registers)) {
+
+              return 0;
+            }
             offset = start - d->map->start_registers;
-            nb = std::min (nb, (d->map->nb_registers - offset));
             uint16_t * src = &d->map->tab_registers[offset];
 
-            return Slave::writeRegisters (start + pduAddressing() ? 0 : 1, src, nb);
+            return Slave::writeRegisters (start + (pduAddressing() ? 0 : 1), src, nb);
           }
           break;
 

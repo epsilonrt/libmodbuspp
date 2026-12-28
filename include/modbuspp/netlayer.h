@@ -22,7 +22,6 @@
 
 namespace Modbus {
   class Message;
-  class LineSilence;
   
   /**
    * @class NetLayer
@@ -88,7 +87,8 @@ namespace Modbus {
        * @brief Send a request/response @b msg  via the socket of the @b context()
        * 
        * This function can be used to send message not handled by the library.
-       * The message is transmitted "raw", without any modification.
+       * The message is transmitted "raw", without any modification,
+       * except the CRC which is always computed again (RTU).
        * 
        * @return The function shall return the full message length, if successful. 
        * Otherwise it shall return -1 and set errno.
@@ -123,7 +123,6 @@ namespace Modbus {
       std::unique_ptr<Private> d_ptr;
 
     private:
-      friend class LineSilence;
       PIMP_DECLARE_PRIVATE (NetLayer)
   };
 }

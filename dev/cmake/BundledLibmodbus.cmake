@@ -71,8 +71,8 @@ foreach(_lm_patch ${_lm_patches})
   endif()
 endforeach()
 
-# Never build a library without its RTU filter, whatever git reports
-file(STRINGS "${_lm_tmp}/src/modbus-rtu.h" _lm_found REGEX "modbus_rtu_set_recv_filter")
+# Never build a library without its RTU address list, whatever git reports
+file(STRINGS "${_lm_tmp}/src/modbus-rtu.h" _lm_found REGEX "modbus_rtu_set_accepted_slaves")
 if(NOT _lm_found)
   message(FATAL_ERROR "The patches were not applied to libmodbus")
 endif()

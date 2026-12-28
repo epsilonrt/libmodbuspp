@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: epsilonrt <epsilonrt@gmail.com>
 Date: Sun, 27 Dec 2026 18:38:13 +0100
-Subject: [PATCH 3/4] don't apply the FD_SETSIZE check to Windows sockets
+Subject: [PATCH 3/6] don't apply the FD_SETSIZE check to Windows sockets
 
 Without it, a TCP connection fails on Windows. Written by StalderT:
 https://github.com/stephane/libmodbus/pull/866
@@ -50,18 +50,18 @@ index ea83187..8aaaf0e 100644
  
  /* It's not really the minimal length (the real one is report slave ID
 diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
-index be1f31e..c7dc3b8 100644
+index 593cbe0..0a137fe 100644
 --- a/src/modbus-rtu.c
 +++ b/src/modbus-rtu.c
 @@ -4,6 +4,7 @@
   * SPDX-License-Identifier: LGPL-2.1-or-later
   *
-  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: add modbus_rtu_recv_filter
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: accept several slave addresses
 + * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: no FD_SETSIZE limit on Windows
   */
  
  #include <errno.h>
-@@ -1264,7 +1265,7 @@ _modbus_rtu_select(modbus_t *ctx, fd_set *rset, struct timeval *tv, int length_t
+@@ -1281,7 +1282,7 @@ _modbus_rtu_select(modbus_t *ctx, fd_set *rset, struct timeval *tv, int length_t
              }
              /* Necessary after an error */
              FD_ZERO(rset);
@@ -168,3 +168,6 @@ index abdd718..d35bca0 100644
          if (ctx->debug) {
              fprintf(stderr, "ERROR Invalid socket descriptor %d\n", ctx->s);
          }
+-- 
+2.39.5
+

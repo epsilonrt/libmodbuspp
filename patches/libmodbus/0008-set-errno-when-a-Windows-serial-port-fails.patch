@@ -1,0 +1,118 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Mon, 28 Dec 2026 20:49:21 +0100
+Subject: [PATCH] set errno when a Windows serial port fails
+
+modbus_connect() and the functions that send a message returned -1
+without setting errno, so modbus_strerror(errno) gave "No error".
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+---
+ src/modbus-rtu.c | 43 +++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 37 insertions(+), 6 deletions(-)
+
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index 973d34c..5457dba 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -8,6 +8,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: silence between RTU frames
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: wait for a request on Windows
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: set errno on Windows
+  */
+ 
+ #include <errno.h>
+@@ -167,6 +168,24 @@ static int _modbus_rtu_send_msg_pre(uint8_t *req, int req_length)
+  * while win32_ser_read() only consumes the receive buffer.
+  */
+ 
++/* Returns the value of errno for an error of Windows on a serial port */
++static int win32_ser_errno(DWORD error)
++{
++    switch (error) {
++    case ERROR_FILE_NOT_FOUND:
++    case ERROR_PATH_NOT_FOUND:
++        return ENOENT;
++    case ERROR_ACCESS_DENIED:
++    case ERROR_SHARING_VIOLATION:
++        /* Most often, the port is used by another program */
++        return EACCES;
++    case ERROR_INVALID_PARAMETER:
++        return EINVAL;
++    default:
++        return EIO;
++    }
++}
++
+ static void win32_ser_init(struct win32_ser *ws)
+ {
+     /* Clear everything */
+@@ -321,9 +340,12 @@ static ssize_t _modbus_rtu_write(modbus_t *ctx, const uint8_t *req, int req_leng
+ #if defined(_WIN32)
+     modbus_rtu_t *ctx_rtu = ctx->backend_data;
+     DWORD n_bytes = 0;
+-    return (WriteFile(ctx_rtu->w_ser.fd, req, req_length, &n_bytes, NULL))
+-               ? (ssize_t) n_bytes
+-               : -1;
++    if (!WriteFile(ctx_rtu->w_ser.fd, req, req_length, &n_bytes, NULL)) {
++        /* The port is lost */
++        errno = EBADF;
++        return -1;
++    }
++    return (ssize_t) n_bytes;
+ #else
+ #if HAVE_DECL_TIOCM_RTS
+     modbus_rtu_t *ctx_rtu = ctx->backend_data;
+@@ -583,25 +605,31 @@ static int _modbus_rtu_connect(modbus_t *ctx)
+ 
+     /* Error checking */
+     if (ctx_rtu->w_ser.fd == INVALID_HANDLE_VALUE) {
++        const DWORD error = GetLastError();
++
+         if (ctx->debug) {
+             fprintf(stderr,
+                     "ERROR Can't open the device %s (LastError %d)\n",
+                     ctx_rtu->device,
+-                    (int) GetLastError());
++                    (int) error);
+         }
++        errno = win32_ser_errno(error);
+         return -1;
+     }
+ 
+     /* Save params */
+     ctx_rtu->old_dcb.DCBlength = sizeof(DCB);
+     if (!GetCommState(ctx_rtu->w_ser.fd, &ctx_rtu->old_dcb)) {
++        const DWORD error = GetLastError();
++
+         if (ctx->debug) {
+             fprintf(stderr,
+                     "ERROR Error getting configuration (LastError %d)\n",
+-                    (int) GetLastError());
++                    (int) error);
+         }
+         CloseHandle(ctx_rtu->w_ser.fd);
+         ctx_rtu->w_ser.fd = INVALID_HANDLE_VALUE;
++        errno = win32_ser_errno(error);
+         return -1;
+     }
+ 
+@@ -662,13 +690,16 @@ static int _modbus_rtu_connect(modbus_t *ctx)
+ 
+     /* Setup port */
+     if (!SetCommState(ctx_rtu->w_ser.fd, &dcb)) {
++        const DWORD error = GetLastError();
++
+         if (ctx->debug) {
+             fprintf(stderr,
+                     "ERROR Error setting new configuration (LastError %d)\n",
+-                    (int) GetLastError());
++                    (int) error);
+         }
+         CloseHandle(ctx_rtu->w_ser.fd);
+         ctx_rtu->w_ser.fd = INVALID_HANDLE_VALUE;
++        errno = win32_ser_errno(error);
+         return -1;
+     }
+ 
