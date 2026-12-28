@@ -14,9 +14,11 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with the libmodbuspp Library; if not, see <http://www.gnu.org/licenses/>.
  */
+#include <algorithm>
 #include <fstream>
 #include <iostream> // for debug
 #include <sstream>
+#include <vector>
 #ifdef _WIN32
 # include <winsock2.h>
 #else
@@ -32,6 +34,130 @@
 using json = nlohmann::json;
 
 namespace Modbus {
+
+  namespace {
+
+    // -------------------------------------------------------------------------
+    // Functions that BufferedSlave can forward to its device
+    bool isRoutable (Function f) {
+
+      switch (f) {
+        case ReadCoils:
+        case ReadDiscreteInputs:
+        case ReadHoldingRegisters:
+        case ReadInputRegisters:
+        case ReportServerId:
+        case WriteSingleCoil:
+        case WriteSingleRegister:
+        case WriteMultipleCoils:
+        case WriteMultipleRegisters:
+          return true;
+        default:
+          break;
+      }
+      return false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Exception code to return to the client when the device has failed
+    int exceptionCode (int error) {
+
+      if (error >= EMBXILFUN && error <= EMBXGTAR) {
+
+        return error - MODBUS_ENOBASE; // exception returned by the device itself
+      }
+      if (error == EMBMDATA) {
+
+        return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
+      }
+      return MODBUS_EXCEPTION_GATEWAY_TARGET; // no valid response
+    }
+
+    // -------------------------------------------------------------------------
+    // Copies the values of a write request to the map, with a way back.
+    // Does nothing for the other requests, nor outside of the map: then
+    // modbus_reply() answers with the right exception.
+    class MapWriter {
+      public:
+        MapWriter (modbus_mapping_t * map, const Request & req) :
+          bits (nullptr), registers (nullptr) {
+          const int start = req.startingAddress();
+
+          switch (req.function()) {
+
+            case WriteSingleCoil:
+              if (selectBits (map, start, 1)) {
+
+                bits[0] = req.coilValue() ? 1 : 0;
+              }
+              break;
+
+            case WriteMultipleCoils:
+              if (selectBits (map, start, req.quantity())) {
+
+                for (size_t i = 0; i < oldBits.size(); i++) {
+
+                  bits[i] = req.coilValue (i) ? 1 : 0;
+                }
+              }
+              break;
+
+            case WriteSingleRegister:
+              if (selectRegisters (map, start, 1)) {
+
+                registers[0] = req.registerValue();
+              }
+              break;
+
+            case WriteMultipleRegisters:
+              if (selectRegisters (map, start, req.quantity())) {
+
+                req.registerValues (0, oldRegisters.size(), registers);
+              }
+              break;
+
+            default:
+              break;
+          }
+        }
+
+        void rollback() {
+
+          std::copy (oldBits.begin(), oldBits.end(), bits);
+          std::copy (oldRegisters.begin(), oldRegisters.end(), registers);
+        }
+
+      private:
+        bool selectBits (modbus_mapping_t * map, int start, int nb) {
+          const int offset = start - map->start_bits;
+
+          if (offset < 0 || nb < 1 || nb > MODBUS_MAX_WRITE_BITS || offset + nb > map->nb_bits) {
+
+            return false;
+          }
+          bits = &map->tab_bits[offset];
+          oldBits.assign (bits, bits + nb);
+          return true;
+        }
+
+        bool selectRegisters (modbus_mapping_t * map, int start, int nb) {
+          const int offset = start - map->start_registers;
+
+          if (offset < 0 || nb < 1 || nb > MODBUS_MAX_WRITE_REGISTERS || offset + nb > map->nb_registers) {
+
+            return false;
+          }
+          registers = &map->tab_registers[offset];
+          oldRegisters.assign (registers, registers + nb);
+          return true;
+        }
+
+        uint8_t * bits;
+        uint16_t * registers;
+        std::vector<uint8_t> oldBits;
+        std::vector<uint16_t> oldRegisters;
+    };
+  }
 
   // ---------------------------------------------------------------------------
   //
@@ -337,6 +463,15 @@ namespace Modbus {
 
       if (q->recoveryLink()) {
 
+        if (backend->net() == Tcp && isConnected()) {
+
+          // Only the client has left: keep listening, another one may already
+          // be waiting for its connection to be accepted
+          Device::Private::close();
+          errno = 0;
+          return 0;
+        }
+
         close();
         if (open()) {
 
@@ -358,34 +493,53 @@ namespace Modbus {
           int ret;
           BufferedSlave * slv = slave[id].get();
 
+          const bool routed = slv->isOpen(); // there is a device behind this slave
+
+          if (routed && !isRoutable (req->function())) {
+
+            // The map alone would give a false answer
+            replyException (id, MODBUS_EXCEPTION_ILLEGAL_FUNCTION);
+            return 0;
+          }
+
           // route the message to a possible device to copy its registers to the map.
           ret = slv->readFromDevice (req.get());
-          if (ret >= 0) {
+          if (ret < 0) {
 
-            if (slv->beforeReplyCallback()) {
-              ret = slv->beforeReplyCallback() (req.get(), q);
-              if (ret != 0) { // -1 error, 1 exit, 0 continue
-                return ret;
-              }
+            replyException (id, exceptionCode (errno));
+            return 0;
+          }
+
+          if (slv->beforeReplyCallback()) {
+            ret = slv->beforeReplyCallback() (req.get(), q);
+            if (ret != 0) { // -1 error, 1 exit, 0 continue
+              return ret;
             }
+          }
 
-            LineSilence::wait (*backend);
-            rc = modbus_reply (ctx(), req->adu(), rc, slv->map());
-            LineSilence::sent (*backend, rc);
-            if (rc >= 0) {
+          if (routed) {
+            // route the message to the device to write its registers from the map,
+            // before the reply: the client must know if it fails.
+            MapWriter writer (slv->map(), *req);
 
-              if (slv->afterReplyCallback()) {
-                ret = slv->afterReplyCallback() (req.get(), q);
-                if (ret != 0) { // -1 error, 1 exit, 0 continue
-                  return ret;
-                }
-              }
+            ret = slv->writeToDevice (req.get());
+            if (ret < 0) {
+              const int code = exceptionCode (errno);
 
-              // route the message to a possible device to write its registers from map.
-              ret = slv->writeToDevice (req.get());
-              if (ret < 0) {
-                rc = ret;
-              }
+              writer.rollback();
+              replyException (id, code);
+              return 0;
+            }
+          }
+
+          LineSilence::wait (*backend);
+          rc = modbus_reply (ctx(), req->adu(), rc, slv->map());
+          LineSilence::sent (*backend, rc);
+          if (rc >= 0 && slv->afterReplyCallback()) {
+
+            ret = slv->afterReplyCallback() (req.get(), q);
+            if (ret != 0) { // -1 error, 1 exit, 0 continue
+              return ret;
             }
           }
         }
@@ -400,6 +554,18 @@ namespace Modbus {
       }
     }
     return rc;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Replies to the current request with an exception
+  void Server::Private::replyException (int id, int code) {
+
+    if (backend->net() == Rtu && id == Broadcast) {
+
+      return; // nobody replies to a broadcast on a serial line
+    }
+    LineSilence::wait (*backend);
+    LineSilence::sent (*backend, modbus_reply_exception (ctx(), req->adu(), code));
   }
 
   // ---------------------------------------------------------------------------
@@ -488,9 +654,11 @@ namespace Modbus {
   // ---------------------------------------------------------------------------
   // static
   void Server::Private::loop (std::future<void> run, Private * d) {
-    int rc;
+    int rc = 0;
 
-    while (run.wait_for (std::chrono::milliseconds (100)) == std::future_status::timeout) {
+    // receive() waits for the next request, a pause is only needed after an error
+    // that could come back at once
+    while (run.wait_for (std::chrono::milliseconds (rc < 0 ? 100 : 0)) == std::future_status::timeout) {
 
       rc = d->receive (d);
       rc = d->task (rc);

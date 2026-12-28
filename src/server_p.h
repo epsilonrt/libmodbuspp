@@ -37,6 +37,7 @@ namespace Modbus {
       virtual bool open();
       virtual void close();
       int task (int rc);
+      void replyException (int id, int code);
 
       BufferedSlave * addSlave (int slaveAddr, Device * master);
 

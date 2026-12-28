@@ -191,6 +191,12 @@ The master parameter indicates the route to take to communicate with this slave.
 If this parameter is zero, the slave is made up only of primary tables. 
 The slaves are naturally identified by the identifiers (additional address).
 
+A write request is acknowledged only once the slave behind the router has 
+accepted it. If the slave refuses a request, its exception is returned to the 
+client; if it does not answer, the client receives exception 11 (gateway target 
+device failed to respond). The functions "mask write register" (22) and 
+"read/write multiple registers" (23) are not routed: they return exception 1.
+
 All this can be described in a JSON file, which allows you to simply modify the 
 routing structure without having to recompile.
 
