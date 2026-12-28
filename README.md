@@ -191,11 +191,13 @@ The master parameter indicates the route to take to communicate with this slave.
 If this parameter is zero, the slave is made up only of primary tables. 
 The slaves are naturally identified by the identifiers (additional address).
 
-A write request is acknowledged only once the slave behind the router has 
-accepted it. If the slave refuses a request, its exception is returned to the 
-client; if it does not answer, the client receives exception 11 (gateway target 
-device failed to respond). The functions "mask write register" (22) and 
-"read/write multiple registers" (23) are not routed: they return exception 1.
+The router is a slave for the remote client and a master for its own slaves. It
+forwards the request as it is to the slave, and returns its response, or its
+exception, to the client. All the functions are routed. If the slave does not
+answer, the client receives exception 11 (gateway target device failed to
+respond), and exception 10 if the link to the slave is lost.
+The tables ("blocks") declared for a routed slave are not used, and may be
+omitted: only the slave knows what it has.
 
 All this can be described in a JSON file, which allows you to simply modify the 
 routing structure without having to recompile.
@@ -301,19 +303,24 @@ The syntax of JSON files is described in the page [JSON](https://github.com/epsi
 ### Silence between RTU frames
 
 Modbus RTU requires a silence of 3.5 characters before each frame (1.75 ms above
-19200 bauds), otherwise the slave may ignore it. libmodbus does not wait for it;
-libmodbuspp does, for the requests and for the responses of the Server class. Only
-the missing part of the silence is waited for. This does not apply to a program
-that calls the functions of libmodbus itself with `Device::backend().context()`.
+19200 bauds), otherwise the slave may ignore it. The original libmodbus does not
+wait for it; the one included in libmodbuspp does. Only the missing part of the
+silence is waited for.
 
-### Note on routing in RTU
+### Servers and routers in RTU
 
 The original libmodbus only receives, in RTU, the requests sent to one slave
 (that of the context) or to all (broadcast). A server with several slaves, or a
-router, needs all the requests. libmodbuspp therefore includes its own copy of
-libmodbus, with a patch that adds _modbus_rtu_set_recv_filter()_: the Server
-class does the filtering, after checking the CRC. No fork of libmodbus has to be
-installed any more.
+router, needs those of all its slaves. libmodbuspp therefore includes its own copy
+of libmodbus, with a patch that adds _modbus_rtu_set_accepted_slaves()_. No fork
+of libmodbus has to be installed any more.
+
+Other slaves may be connected to the same line: the server follows their
+exchanges with the master, and ignores them.
+
+With `recovery-link`, a server or a router whose serial port disappears tries to
+open it again every second. As the number of a USB adapter may change, use its
+name in `/dev/serial/by-id`.
 
 ### The libmodbus included in libmodbuspp
 

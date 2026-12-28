@@ -14,7 +14,6 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with the libmodbuspp Library; if not, see <http://www.gnu.org/licenses/>.
  */
-#include <algorithm>
 #include <fstream>
 #include <iostream> // for debug
 #include <sstream>
@@ -28,135 +27,22 @@
 # include <unistd.h>
 #endif
 #include "server_p.h"
-#include "linesilence_p.h"
 #include "config.h"
 
 using json = nlohmann::json;
 
 namespace Modbus {
 
-  namespace {
+  // ---------------------------------------------------------------------------
+  // Returns true if the error means that the link itself is lost, and not only
+  // that a message is damaged or missing
+  static bool isLinkError (Net net, int error) {
 
-    // -------------------------------------------------------------------------
-    // Functions that BufferedSlave can forward to its device
-    bool isRoutable (Function f) {
+    if (net == Rtu) {
 
-      switch (f) {
-        case ReadCoils:
-        case ReadDiscreteInputs:
-        case ReadHoldingRegisters:
-        case ReadInputRegisters:
-        case ReportServerId:
-        case WriteSingleCoil:
-        case WriteSingleRegister:
-        case WriteMultipleCoils:
-        case WriteMultipleRegisters:
-          return true;
-        default:
-          break;
-      }
-      return false;
+      return error != ETIMEDOUT && error < MODBUS_ENOBASE;
     }
-
-    // -------------------------------------------------------------------------
-    // Exception code to return to the client when the device has failed
-    int exceptionCode (int error) {
-
-      if (error >= EMBXILFUN && error <= EMBXGTAR) {
-
-        return error - MODBUS_ENOBASE; // exception returned by the device itself
-      }
-      if (error == EMBMDATA) {
-
-        return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-      }
-      return MODBUS_EXCEPTION_GATEWAY_TARGET; // no valid response
-    }
-
-    // -------------------------------------------------------------------------
-    // Copies the values of a write request to the map, with a way back.
-    // Does nothing for the other requests, nor outside of the map: then
-    // modbus_reply() answers with the right exception.
-    class MapWriter {
-      public:
-        MapWriter (modbus_mapping_t * map, const Request & req) :
-          bits (nullptr), registers (nullptr) {
-          const int start = req.startingAddress();
-
-          switch (req.function()) {
-
-            case WriteSingleCoil:
-              if (selectBits (map, start, 1)) {
-
-                bits[0] = req.coilValue() ? 1 : 0;
-              }
-              break;
-
-            case WriteMultipleCoils:
-              if (selectBits (map, start, req.quantity())) {
-
-                for (size_t i = 0; i < oldBits.size(); i++) {
-
-                  bits[i] = req.coilValue (i) ? 1 : 0;
-                }
-              }
-              break;
-
-            case WriteSingleRegister:
-              if (selectRegisters (map, start, 1)) {
-
-                registers[0] = req.registerValue();
-              }
-              break;
-
-            case WriteMultipleRegisters:
-              if (selectRegisters (map, start, req.quantity())) {
-
-                req.registerValues (0, oldRegisters.size(), registers);
-              }
-              break;
-
-            default:
-              break;
-          }
-        }
-
-        void rollback() {
-
-          std::copy (oldBits.begin(), oldBits.end(), bits);
-          std::copy (oldRegisters.begin(), oldRegisters.end(), registers);
-        }
-
-      private:
-        bool selectBits (modbus_mapping_t * map, int start, int nb) {
-          const int offset = start - map->start_bits;
-
-          if (offset < 0 || nb < 1 || nb > MODBUS_MAX_WRITE_BITS || offset + nb > map->nb_bits) {
-
-            return false;
-          }
-          bits = &map->tab_bits[offset];
-          oldBits.assign (bits, bits + nb);
-          return true;
-        }
-
-        bool selectRegisters (modbus_mapping_t * map, int start, int nb) {
-          const int offset = start - map->start_registers;
-
-          if (offset < 0 || nb < 1 || nb > MODBUS_MAX_WRITE_REGISTERS || offset + nb > map->nb_registers) {
-
-            return false;
-          }
-          registers = &map->tab_registers[offset];
-          oldRegisters.assign (registers, registers + nb);
-          return true;
-        }
-
-        uint8_t * bits;
-        uint16_t * registers;
-        std::vector<uint8_t> oldBits;
-        std::vector<uint16_t> oldRegisters;
-    };
+    return error != EMBBADCRC;
   }
 
   // ---------------------------------------------------------------------------
@@ -213,6 +99,7 @@ namespace Modbus {
 
       if (!d->receiveTask.valid()) {
         // starts the receiving thread
+        d->stopping = false;
         d->receiveTask = std::async (std::launch::async, Server::Private::receive, d);
       }
 
@@ -295,8 +182,12 @@ namespace Modbus {
     if (!isRunning() && isOpen()) {
       PIMP_D (Server);
 
+      // A promise is only used once, and the server may run several times
+      d->stopDaemon = std::promise<void>();
       // Fetch std::future object associated with promise
       std::future<void> running = d->stopDaemon.get_future();
+
+      d->stopping = false;
 
       // Starting Thread & move the future object in lambda function by reference
       d->daemon = std::thread (&Private::loop, std::move (running), d);
@@ -347,6 +238,7 @@ namespace Modbus {
     PIMP_D (Server);
 
     d->messageCB = cb;
+    d->acceptSlaves();
   }
 
   // ---------------------------------------------------------------------------
@@ -357,7 +249,8 @@ namespace Modbus {
 
   // ---------------------------------------------------------------------------
   Server::Private::Private (Server * q) :
-    Device::Private (q), sock (-1), stopping (false), req (0) {}
+    Device::Private (q), sock (-1), stopping (false), lost (false), req (0),
+    messageCB (0) {}
 
   // ---------------------------------------------------------------------------
   Server::Private::~Private() = default;
@@ -376,11 +269,6 @@ namespace Modbus {
                                     const std::string & settings) {
 
     Device::Private::setBackend (net, connection, settings);
-#if MODBUSPP_HAVE_RTU_MULTI_SLAVES
-    if (net == Rtu) {
-      modbus_rtu_set_recv_filter (ctx(), FALSE);
-    }
-#endif
   }
 
   // ---------------------------------------------------------------------------
@@ -412,8 +300,6 @@ namespace Modbus {
   bool Server::Private::open() {
     bool isOk = false;
 
-    stopping = false;
-
     switch (backend->net()) {
 
       case Tcp:
@@ -422,7 +308,9 @@ namespace Modbus {
         break;
 
       case Rtu:
+        acceptSlaves();
         isOk = Device::Private::open();
+        break;
 
       default:
         break;
@@ -459,7 +347,7 @@ namespace Modbus {
   int Server::Private::task (int rc) {
     PIMP_Q (Server);
 
-    if (rc == -1 && errno != EMBBADCRC) {
+    if (rc == -1 && isLinkError (backend->net(), errno)) {
 
       if (q->recoveryLink()) {
 
@@ -472,15 +360,13 @@ namespace Modbus {
           return 0;
         }
 
+        // If it fails, receive() waits before the next attempt
         close();
-        if (open()) {
+        lost = !open();
+        if (!lost) {
 
           errno = 0;
           rc = 0;
-        }
-        else {
-
-          throw std::runtime_error ("Unable to recovery link !");
         }
       }
     }
@@ -493,23 +379,6 @@ namespace Modbus {
           int ret;
           BufferedSlave * slv = slave[id].get();
 
-          const bool routed = slv->isOpen(); // there is a device behind this slave
-
-          if (routed && !isRoutable (req->function())) {
-
-            // The map alone would give a false answer
-            replyException (id, MODBUS_EXCEPTION_ILLEGAL_FUNCTION);
-            return 0;
-          }
-
-          // route the message to a possible device to copy its registers to the map.
-          ret = slv->readFromDevice (req.get());
-          if (ret < 0) {
-
-            replyException (id, exceptionCode (errno));
-            return 0;
-          }
-
           if (slv->beforeReplyCallback()) {
             ret = slv->beforeReplyCallback() (req.get(), q);
             if (ret != 0) { // -1 error, 1 exit, 0 continue
@@ -517,24 +386,16 @@ namespace Modbus {
             }
           }
 
-          if (routed) {
-            // route the message to the device to write its registers from the map,
-            // before the reply: the client must know if it fails.
-            MapWriter writer (slv->map(), *req);
+          if (slv->device()) {
 
-            ret = slv->writeToDevice (req.get());
-            if (ret < 0) {
-              const int code = exceptionCode (errno);
+            // There is a device behind this slave: it answers
+            rc = forward (slv->device(), rc);
+          }
+          else {
 
-              writer.rollback();
-              replyException (id, code);
-              return 0;
-            }
+            rc = modbus_reply (ctx(), req->adu(), rc, slv->map());
           }
 
-          LineSilence::wait (*backend);
-          rc = modbus_reply (ctx(), req->adu(), rc, slv->map());
-          LineSilence::sent (*backend, rc);
           if (rc >= 0 && slv->afterReplyCallback()) {
 
             ret = slv->afterReplyCallback() (req.get(), q);
@@ -557,15 +418,76 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
-  // Replies to the current request with an exception
-  void Server::Private::replyException (int id, int code) {
+  // Forwards the current request, of length rc, to the device and its response
+  // to the client. libmodbus replies with an exception if the device fails.
+  int Server::Private::forward (Device * dev, int rc) {
 
-    if (backend->net() == Rtu && id == Broadcast) {
+    if (!dev->isOpen() && !reopen (dev)) {
 
-      return; // nobody replies to a broadcast on a serial line
+      modbus_reply_exception (ctx(), req->adu(), MODBUS_EXCEPTION_GATEWAY_PATH);
+      return -1;
     }
-    LineSilence::wait (*backend);
-    LineSilence::sent (*backend, modbus_reply_exception (ctx(), req->adu(), code));
+
+    // Forgets the response that a slave would have sent too late
+    dev->flush();
+
+    errno = 0;
+    rc = modbus_proxy (ctx(), dev->backend().context(), req->adu(), rc);
+    if (rc < 0 && errno != ETIMEDOUT && errno < MODBUS_ENOBASE) {
+
+      reopen (dev); // for the next request
+    }
+    return rc;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Opens the link to the slaves again, if the user has asked for it
+  bool Server::Private::reopen (Device * dev) {
+
+    PIMP_Q (Server);
+
+    if (!dev->recoveryLink() && !q->recoveryLink()) {
+
+      return false;
+    }
+    dev->close();
+    return dev->open();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Gives to libmodbus the addresses of the slaves: it ignores the exchanges of
+  // the others. The message callback is for the slaves that are not declared, so
+  // it needs all the addresses.
+  void Server::Private::acceptSlaves() {
+
+    if (backend && backend->net() == Rtu) {
+      std::vector<uint8_t> ids;
+
+      if (messageCB) {
+
+        for (int id = 1; id <= 255; id++) {
+          ids.push_back (static_cast<uint8_t> (id));
+        }
+      }
+      else {
+
+        for (const auto & s : slave) {
+          ids.push_back (static_cast<uint8_t> (s.first));
+        }
+      }
+      modbus_rtu_set_accepted_slaves (ctx(), ids.data(), static_cast<int> (ids.size()));
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Returns false if the server is stopping
+  bool Server::Private::pause (long ms) const {
+
+    for (; ms > 0 && !stopping; ms -= 50) {
+
+      std::this_thread::sleep_for (std::chrono::milliseconds (50));
+    }
+    return !stopping;
   }
 
   // ---------------------------------------------------------------------------
@@ -615,6 +537,16 @@ namespace Modbus {
   // static
   int Server::Private::receive (Private * d) {
     int rc;
+
+    if (d->lost) {
+
+      if (!d->pause (1000)) {
+
+        return 0;
+      }
+      errno = EBADF; // so that task() tries again
+      return -1;
+    }
     if ( (d->backend->net() == Tcp) && !d->isConnected()) {
 
       rc = d->waitReadable (d->sock, 0);
@@ -643,7 +575,6 @@ namespace Modbus {
     }
     d->req->clear();
     rc = modbus_receive (d->ctx(), d->req->adu());
-    LineSilence::received (*d->backend);
     if (rc > 0) {
 
       d->req->setAduSize (rc);
@@ -661,9 +592,14 @@ namespace Modbus {
     while (run.wait_for (std::chrono::milliseconds (rc < 0 ? 100 : 0)) == std::future_status::timeout) {
 
       rc = d->receive (d);
+      if (rc < 0 && !isLinkError (d->backend->net(), errno)) {
+
+        rc = 0; // damaged message, the client will repeat its request
+      }
       rc = d->task (rc);
     }
   }
+
   // ---------------------------------------------------------------------------
   //
   //                         Modbus::Json Namespace

@@ -32,18 +32,19 @@ int main() {
   CHECK (device.open());
   CHECK (device.run());
 
-  // The router: it declares 10 holding registers, 2 more than the slave has
+  // The router: the tables declared for a routed slave are not used, only the
+  // slave knows what it has
   Router router (Tcp, host, routerPort);
   router.setRecoveryLink (true);
   Master & line = router.addMaster ("line", Tcp, host, slavePort);
   CHECK (line.setResponseTimeout (0.3));
-  BufferedSlave & routed = router.addSlave (32, &line);
-  routed.setBlock (Coil, 8);
-  routed.setBlock (DiscreteInput, 8);
-  routed.setBlock (InputRegister, 8);
-  routed.setBlock (HoldingRegister, 10);
-  // The same line, but no coil at all
-  router.addSlave (33, &line).setBlock (HoldingRegister, 8);
+  router.addSlave (32, &line).setBlock (HoldingRegister, 2);
+  // The same line, but the slave does not exist
+  router.addSlave (33, &line);
+  // A slave of the router itself
+  BufferedSlave & local = router.addSlave (34);
+  CHECK (local.setBlock (HoldingRegister, 2) == 2);
+  CHECK (local.writeRegister (2, 3402) == 1);
   CHECK (router.open());
   CHECK (router.run());
 
@@ -92,16 +93,18 @@ int main() {
     CHECK (real.readCoils (1, bits, 4) == 4);
     CHECK (bits[0] && bits[1] && !bits[2] && !bits[3]);
 
-    // Outside of the tables of the router
-    CHECK (slv.readRegisters (11, regs) == -1 && errno == EMBXILADD);
-    CHECK (slv.writeRegister (11, 0) == -1 && errno == EMBXILADD);
-    CHECK (mb.addSlave (33).readCoils (1, bits) == -1 && errno == EMBXILADD);
-    // Refused by the slave
+    // Refused by the slave: its own exception comes back
     CHECK (slv.readRegisters (9, regs) == -1 && errno == EMBXILADD);
     CHECK (slv.writeRegister (9, 0) == -1 && errno == EMBXILADD);
-    CHECK (slv.writeRegisters (9, two, 2) == -1 && errno == EMBXILADD);
-    // Not forwarded by the router: it must not claim that it is done
-    CHECK (slv.writeReadRegisters (1, two, 2, 1, regs, 2) == -1 && errno == EMBXILFUN);
+    CHECK (slv.writeRegisters (8, two, 2) == -1 && errno == EMBXILADD);
+    // The other functions are routed too
+    CHECK (slv.writeReadRegisters (7, two, 2, 6, regs, 3) == 3);
+    CHECK (regs[0] == 1006 && regs[1] == 1003 && regs[2] == 1004);
+    CHECK (real.readRegisters (7, regs, 2) == 2 && regs[0] == 1003 && regs[1] == 1004);
+    uint8_t id[64];
+    CHECK (slv.reportSlaveId (sizeof (id), id) > 0);
+    // Not routed
+    CHECK (mb.addSlave (34).readRegisters (2, regs) == 1 && regs[0] == 3402);
 
     // No pause between the requests
     auto start = Clock::now();
@@ -120,26 +123,32 @@ int main() {
 
     CHECK (mb.setResponseTimeout (3));
     CHECK (mb.open());
-    CHECK (slv.readRegisters (8, &value) == 1 && value == 108);
+    CHECK (slv.readRegisters (8, &value) == 1 && value == 1004);
     mb.close();
   }
 
-  // The slave disappears: the client must be told, and the router must survive
-  device.close();
+  // The slave does not answer: the client is told
   {
     uint16_t value;
-    uint8_t id[64];
     Master mb (Tcp, host, routerPort);
-    Slave & slv = mb.addSlave (32);
-
     CHECK (mb.setResponseTimeout (3));
+    Slave & nobody = mb.addSlave (33);
+    Slave & slv = mb.addSlave (32);
     CHECK (mb.open());
-    CHECK (slv.readRegisters (1, &value) == -1 && errno == EMBXGTAR);
-    CHECK (slv.writeRegister (1, 1) == -1 && errno == EMBXGTAR);
-    CHECK (slv.reportSlaveId (sizeof (id), id) == -1 && errno == EMBXGTAR);
+    CHECK (nobody.readRegisters (1, &value) == -1 && errno == EMBXGTAR);
+    CHECK (slv.readRegisters (2, &value) == 1 && value == 102);
+
+    // The link to the slave is lost, then comes back
+    device.close();
+    CHECK (slv.readRegisters (1, &value) == -1 && errno == EMBXGPATH);
+    CHECK (slv.writeRegister (1, 1) == -1 && errno == EMBXGPATH);
     CHECK (router.isRunning());
+    CHECK (device.open());
+    CHECK (device.run());
+    CHECK (slv.readRegisters (2, &value) == 1 && value == 102);
   }
   router.close();
   CHECK (!router.isRunning());
+  device.close();
   return 0;
 }

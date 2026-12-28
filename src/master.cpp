@@ -16,7 +16,6 @@
  */
 #include <sstream>
 #include "master_p.h"
-#include "linesilence_p.h"
 #include "slave_p.h"
 #include "config.h"
 
@@ -140,10 +139,8 @@ namespace Modbus {
       PIMP_D (Device);
       int rc = modbus_set_slave (d->ctx(), req[0]);
       if (rc == 0) {
-
-        LineSilence::wait (backend());
+        
         rc = modbus_send_raw_request (d->ctx(), req, len);
-        LineSilence::sent (backend(), rc);
       }
       return rc;
     }
@@ -162,9 +159,7 @@ namespace Modbus {
     if (isValid()) {
       PIMP_D (Device);
 
-      int rc = modbus_receive_confirmation (d->ctx(), rsp);
-      LineSilence::received (backend());
-      return rc;
+      return modbus_receive_confirmation (d->ctx(), rsp);
     }
     throw std::runtime_error ("Backend not set !");
   }
