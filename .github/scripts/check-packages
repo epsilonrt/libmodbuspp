@@ -39,6 +39,10 @@ dpkg-deb -x "$dir/libmodbuspp_${version}_$arch.deb" "$tmp/lib"
 nm -D "$tmp"/lib/usr/lib/libmodbuspp.so.*.*.* > "$tmp/symbols"
 grep -q Modbus "$tmp/symbols" || fail "libmodbuspp.so has no symbols"
 if grep -E ' modbus_' "$tmp/symbols"; then fail "libmodbuspp.so exports or needs modbus_* functions"; fi
+if [ "$arch" = armhf ]; then
+  readelf -A "$tmp"/lib/usr/lib/libmodbuspp.so.*.*.* | grep 'Tag_CPU_arch: v6$' >/dev/null ||
+    fail "libmodbuspp.so does not run on ARMv6 (Raspberry Pi 1 and Zero)"
+fi
 dpkg-deb -x "$dir/libmodbuspp-dev_${version}_$arch.deb" "$tmp/dev"
 [ -f "$tmp/dev/usr/include/modbuspp/libmodbus/modbus.h" ] || fail "the libmodbus headers are missing"
 grep -q 'MODBUSPP_HAVE_RTU_MULTI_SLAVES 1' "$tmp/dev/usr/include/modbuspp/config.h" ||
