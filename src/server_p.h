@@ -46,7 +46,7 @@ namespace Modbus {
 
       static void loop (std::future<void> run, Private * d);
       static int receive (Private * d);
-      int waitReadable (int fd, long timeout_ms) const;
+      int waitReadable (int fd, long timeout_ms);
 
       int sock;
       std::atomic<bool> stopping; // asks the receiving thread to return

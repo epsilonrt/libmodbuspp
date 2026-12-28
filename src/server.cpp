@@ -494,19 +494,31 @@ namespace Modbus {
   // Waits for data, or a connection, on fd until the server stops.
   // Without limit if timeout_ms is 0.
   // returns 1 if fd is readable, 0 if the server is stopping, -1 on error
-  int Server::Private::waitReadable (int fd, long timeout_ms) const {
+  int Server::Private::waitReadable (int fd, long timeout_ms) {
     auto start = std::chrono::steady_clock::now();
 
     while (!stopping) {
-      fd_set rset;
-      struct timeval tv;
+      int rc;
 
-      FD_ZERO (&rset);
-      FD_SET (fd, &rset);
-      tv.tv_sec = 0;
-      tv.tv_usec = 50000;
+#ifdef _WIN32
+      if (backend->net() == Rtu) {
 
-      int rc = ::select (fd + 1, &rset, NULL, NULL, &tv);
+        // A serial port is not a socket on Windows
+        rc = modbus_rtu_wait_readable (ctx(), 50);
+      }
+      else
+#endif
+      {
+        fd_set rset;
+        struct timeval tv;
+
+        FD_ZERO (&rset);
+        FD_SET (fd, &rset);
+        tv.tv_sec = 0;
+        tv.tv_usec = 50000;
+
+        rc = ::select (fd + 1, &rset, NULL, NULL, &tv);
+      }
       if (rc > 0) {
 
         return 1;
@@ -559,10 +571,6 @@ namespace Modbus {
         return -1;
       }
     }
-#ifdef _WIN32
-    // A serial port is not a socket on Windows
-    if (d->backend->net() == Tcp)
-#endif
     {
       uint32_t sec = 0, usec = 0;
 

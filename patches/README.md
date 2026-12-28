@@ -15,6 +15,7 @@ libmodbus and these patches are published under the LGPL-2.1-or-later license.
 | 0004 | [#891](https://github.com/stephane/libmodbus/pull/891), by StalderT | RTU on Windows |
 | 0005 | libmodbuspp | RTU servers on a line shared with other slaves |
 | 0006 | libmodbuspp | silence required between two RTU frames |
+| 0007 | libmodbuspp | RTU servers on Windows: stop, and detect the loss of the port |
 
 When a new version of libmodbus contains one of these changes, the patch no longer
 applies: remove it.
