@@ -17,6 +17,7 @@ libmodbus and these patches are published under the LGPL-2.1-or-later license.
 | 0006 | libmodbuspp | silence required between two RTU frames |
 | 0007 | libmodbuspp | RTU servers on Windows: stop, and detect the loss of the port |
 | 0008 | libmodbuspp | error codes of a Windows serial port |
+| 0009 | libmodbuspp | link recovery of a master whose serial port was unplugged |
 
 When a new version of libmodbus contains one of these changes, the patch no longer
 applies: remove it.

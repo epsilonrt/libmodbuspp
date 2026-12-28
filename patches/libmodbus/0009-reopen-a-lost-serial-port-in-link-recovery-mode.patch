@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Mon, 28 Dec 2026 20:55:02 +0100
+Subject: [PATCH] reopen a lost serial port in link recovery mode
+
+When a USB adapter is unplugged between two exchanges, write() fails with
+EIO: the port was flushed again and again, but never reopened. On Windows,
+only the errors of the sockets were checked.
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+---
+ src/modbus.c | 27 +++++++++++++++++++++------
+ 1 file changed, 21 insertions(+), 6 deletions(-)
+
+diff --git a/src/modbus.c b/src/modbus.c
+index bacdee7..e7b6d89 100644
+--- a/src/modbus.c
++++ b/src/modbus.c
+@@ -9,6 +9,7 @@
+  * http://libmodbus.org/
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: receive without a socket (RTU on Windows)
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: reopen a lost serial port
+  */
+ 
+ #include <errno.h>
+@@ -100,6 +101,15 @@ void _error_print(modbus_t *ctx, const char *context)
+     }
+ }
+ 
++/* Returns TRUE if errno means that the serial port itself is lost: the adapter
++   was unplugged, for example. A closed port gives EBADF, a port that has
++   disappeared EIO or ENXIO. On Windows, WSAGetLastError() is only for sockets. */
++static int _is_serial_port_lost(modbus_t *ctx)
++{
++    return ctx->backend->backend_type == _MODBUS_BACKEND_TYPE_RTU &&
++           (errno == EBADF || errno == EIO || errno == ENXIO);
++}
++
+ static void _sleep_response_timeout(modbus_t *ctx)
+ {
+     /* Response timeout is always positive */
+@@ -195,7 +205,8 @@ static int send_msg(modbus_t *ctx, uint8_t *msg, int msg_length)
+                 int saved_errno = errno;
+                 const int wsa_err = WSAGetLastError();
+ 
+-                if (wsa_err == WSAENETRESET || wsa_err == WSAENOTCONN ||
++                if (_is_serial_port_lost(ctx) ||
++                    wsa_err == WSAENETRESET || wsa_err == WSAENOTCONN ||
+                     wsa_err == WSAENOTSOCK || wsa_err == WSAESHUTDOWN ||
+                     wsa_err == WSAEHOSTUNREACH || wsa_err == WSAECONNABORTED ||
+                     wsa_err == WSAECONNRESET || wsa_err == WSAETIMEDOUT) {
+@@ -210,7 +221,8 @@ static int send_msg(modbus_t *ctx, uint8_t *msg, int msg_length)
+ #else
+                 int saved_errno = errno;
+ 
+-                if ((errno == EBADF || errno == ECONNRESET || errno == EPIPE)) {
++                if (_is_serial_port_lost(ctx) || errno == EBADF ||
++                    errno == ECONNRESET || errno == EPIPE) {
+                     modbus_close(ctx);
+                     _sleep_response_timeout(ctx);
+                     modbus_connect(ctx);
+@@ -488,7 +500,8 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+                 wsa_err = WSAGetLastError();
+ 
+                 // no equivalent to ETIMEDOUT when select fails on Windows
+-                if (wsa_err == WSAENETDOWN || wsa_err == WSAENOTSOCK) {
++                if (_is_serial_port_lost(ctx) || wsa_err == WSAENETDOWN ||
++                    wsa_err == WSAENOTSOCK) {
+                     modbus_close(ctx);
+                     modbus_connect(ctx);
+                 }
+@@ -499,7 +512,7 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+                 if (errno == ETIMEDOUT) {
+                     _sleep_response_timeout(ctx);
+                     modbus_flush(ctx);
+-                } else if (errno == EBADF) {
++                } else if (_is_serial_port_lost(ctx) || errno == EBADF) {
+                     modbus_close(ctx);
+                     modbus_connect(ctx);
+                 }
+@@ -520,7 +533,8 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+ #ifdef _WIN32
+             wsa_err = WSAGetLastError();
+             if ((ctx->error_recovery & MODBUS_ERROR_RECOVERY_LINK) &&
+-                (wsa_err == WSAENOTCONN || wsa_err == WSAENETRESET ||
++                (_is_serial_port_lost(ctx) ||
++                 wsa_err == WSAENOTCONN || wsa_err == WSAENETRESET ||
+                  wsa_err == WSAENOTSOCK || wsa_err == WSAESHUTDOWN ||
+                  wsa_err == WSAECONNABORTED || wsa_err == WSAETIMEDOUT ||
+                  wsa_err == WSAECONNRESET)) {
+@@ -532,7 +546,8 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+             }
+ #else
+             if ((ctx->error_recovery & MODBUS_ERROR_RECOVERY_LINK) &&
+-                (errno == ECONNRESET || errno == ECONNREFUSED || errno == EBADF)) {
++                (_is_serial_port_lost(ctx) || errno == ECONNRESET ||
++                 errno == ECONNREFUSED || errno == EBADF)) {
+                 int saved_errno = errno;
+                 modbus_close(ctx);
+                 modbus_connect(ctx);

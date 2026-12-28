@@ -431,8 +431,20 @@ namespace Modbus {
     // Forgets the response that a slave would have sent too late
     dev->flush();
 
+    // In recovery mode, libmodbus tries until the link is back: the client and
+    // close() would wait too. Here, the link is opened again by reopen().
+    modbus_t * link = dev->backend().context();
+    modbus_set_error_recovery (link, MODBUS_ERROR_RECOVERY_NONE);
+
     errno = 0;
-    rc = modbus_proxy (ctx(), dev->backend().context(), req->adu(), rc);
+    rc = modbus_proxy (ctx(), link, req->adu(), rc);
+    int error = errno;
+
+    if (dev->recoveryLink()) {
+
+      modbus_set_error_recovery (link, MODBUS_ERROR_RECOVERY_LINK);
+    }
+    errno = error;
     if (rc < 0 && errno != ETIMEDOUT && errno < MODBUS_ENOBASE) {
 
       reopen (dev); // for the next request
