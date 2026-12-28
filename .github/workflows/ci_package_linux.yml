@@ -18,7 +18,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Build the Debian packages (one per CPack component) in a Debian bookworm container
+  # Debian bookworm packages, one per CPack component; armhf is built on Raspbian to
+  # run on every Raspberry Pi
   package-linux:
     name: package-linux (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -29,12 +30,16 @@ jobs:
           - arch: amd64
             runner: ubuntu-24.04
             platform: linux/amd64
+            image: debian:bookworm
           - arch: arm64
             runner: ubuntu-24.04-arm
             platform: linux/arm64
+            image: debian:bookworm
           - arch: armhf
             runner: ubuntu-24.04-arm
-            platform: linux/arm/v7
+            platform: linux/arm/v6
+            # Built by the workflow 'Raspbian build image' of epsilonrt/apt-repo
+            image: ghcr.io/epsilonrt/raspbian-build@sha256:9c1fb297a59355f6b8af964c0547e25f57b943ff72695b27c3ebe2399b18571f
 
     steps:
     # The full history (with tags) is required: the version comes from 'git describe'
@@ -55,7 +60,7 @@ jobs:
       id: arm32
       if: matrix.arch == 'armhf'
       run: |
-        if docker run --rm --platform linux/arm/v7 busybox true; then
+        if docker run --rm --platform linux/arm/v6 busybox true; then
           echo "native=true" >> "$GITHUB_OUTPUT"
         else
           echo "32-bit ARM code does not run natively on this runner, QEMU is used"
@@ -76,6 +81,7 @@ jobs:
       with:
         context: .github/docker
         platforms: ${{ matrix.platform }}
+        build-args: BASE_IMAGE=${{ matrix.image }}
         tags: modbuspp-build:latest
         load: true
         cache-from: type=gha,scope=${{ matrix.arch }}
