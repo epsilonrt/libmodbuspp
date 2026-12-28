@@ -18,10 +18,10 @@
 cmake_minimum_required(VERSION 3.16)
 
 # Tests without any hardware ---------------------------------------------------
-set(tests test-api test-tcp-loopback)
+set(tests test-api test-tcp-loopback test-router)
 if(UNIX)
   # They need pseudo-terminals
-  list(APPEND tests test-rtu-multi-slaves test-rtu-silence)
+  list(APPEND tests test-rtu-multi-slaves test-rtu-silence test-rtu-shared-line test-rtu-recovery)
 endif()
 
 foreach(test ${tests})

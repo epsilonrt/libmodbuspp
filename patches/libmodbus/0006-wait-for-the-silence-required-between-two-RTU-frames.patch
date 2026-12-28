@@ -1,0 +1,179 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Mon, 28 Dec 2026 16:37:57 +0100
+Subject: [PATCH 6/6] wait for the silence required between two RTU frames
+
+A slave detects the start of a frame by a silence of at least 3.5 characters
+(1.75 ms above 19200 bauds). A request sent too soon after the previous
+response, or a response too soon after the request, may be ignored.
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+---
+ src/modbus-rtu-private.h |  6 +++
+ src/modbus-rtu.c         | 89 ++++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 92 insertions(+), 3 deletions(-)
+
+diff --git a/src/modbus-rtu-private.h b/src/modbus-rtu-private.h
+index f6d3c28..f2a7e42 100644
+--- a/src/modbus-rtu-private.h
++++ b/src/modbus-rtu-private.h
+@@ -5,6 +5,7 @@
+  *
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: accept several slave addresses
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: silence between RTU frames
+  */
+ 
+ #ifndef MODBUS_RTU_PRIVATE_H
+@@ -90,6 +91,11 @@ typedef struct _modbus_rtu {
+     uint8_t accepted_slaves[32];
+     /* FALSE: only the slave of the context is accepted */
+     int has_accepted_slaves;
++    /* Time to send one character, and silence before each frame, in us */
++    uint64_t char_time;
++    uint64_t silence;
++    /* End of the last frame sent or received, in us, 0 if there is none */
++    uint64_t last_activity;
+ } modbus_rtu_t;
+ 
+ #endif /* MODBUS_RTU_PRIVATE_H */
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index dcf8ccb..d973591 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -6,6 +6,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: accept several slave addresses
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: no FD_SETSIZE limit on Windows
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: silence between RTU frames
+  */
+ 
+ #include <errno.h>
+@@ -21,6 +22,7 @@
+ #endif
+ #include "modbus-private.h"
+ #include <assert.h>
++#include <time.h>
+ 
+ #include "modbus-rtu-private.h"
+ #include "modbus-rtu.h"
+@@ -267,7 +269,50 @@ static void _modbus_rtu_ioctl_rts(modbus_t *ctx, int on)
+ }
+ #endif
+ 
+-static ssize_t _modbus_rtu_send(modbus_t *ctx, const uint8_t *req, int req_length)
++/* Monotonic clock in microseconds */
++static uint64_t _modbus_rtu_now(void)
++{
++#if defined(_WIN32)
++    LARGE_INTEGER count;
++    LARGE_INTEGER frequency;
++
++    QueryPerformanceFrequency(&frequency);
++    QueryPerformanceCounter(&count);
++    return (uint64_t) (count.QuadPart / frequency.QuadPart) * 1000000 +
++           (uint64_t) (count.QuadPart % frequency.QuadPart) * 1000000 /
++               frequency.QuadPart;
++#else
++    struct timespec ts;
++
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (uint64_t) ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
++#endif
++}
++
++/* A slave detects the start of a frame by the silence before it. Waits for the
++   missing part of this silence only. */
++static void _modbus_rtu_wait_silence(modbus_t *ctx)
++{
++    modbus_rtu_t *ctx_rtu = ctx->backend_data;
++    const uint64_t end = ctx_rtu->last_activity + ctx_rtu->silence;
++    uint64_t now;
++
++    if (ctx_rtu->last_activity == 0) {
++        return;
++    }
++    while ((now = _modbus_rtu_now()) < end) {
++#if defined(_WIN32)
++        /* Sleep(1) may last more than 15 ms */
++        Sleep(end - now > 20000 ? 1 : 0);
++#else
++        const uint64_t delay = end - now;
++
++        usleep(delay > 999999 ? 999999 : (useconds_t) delay);
++#endif
++    }
++}
++
++static ssize_t _modbus_rtu_write(modbus_t *ctx, const uint8_t *req, int req_length)
+ {
+     /* The server has responded: the exchange is over */
+     ((modbus_rtu_t *) ctx->backend_data)->confirmation_to_ignore = -1;
+@@ -323,6 +368,29 @@ static ssize_t _modbus_rtu_send(modbus_t *ctx, const uint8_t *req, int req_lengt
+ #endif
+ }
+ 
++static ssize_t _modbus_rtu_send(modbus_t *ctx, const uint8_t *req, int req_length)
++{
++    modbus_rtu_t *ctx_rtu = ctx->backend_data;
++    uint64_t start;
++    ssize_t rc;
++
++    _modbus_rtu_wait_silence(ctx);
++    start = _modbus_rtu_now();
++    rc = _modbus_rtu_write(ctx, req, req_length);
++    if (rc > 0) {
++        const int saved_errno = errno;
++        const uint64_t now = _modbus_rtu_now();
++
++        /* The system may return before the bytes are on the line */
++        ctx_rtu->last_activity = start + (uint64_t) rc * ctx_rtu->char_time;
++        if (ctx_rtu->last_activity < now) {
++            ctx_rtu->last_activity = now;
++        }
++        errno = saved_errno;
++    }
++    return rc;
++}
++
+ static ssize_t _modbus_rtu_recv(modbus_t *ctx, uint8_t *rsp, int rsp_length);
+ static int
+ _modbus_rtu_select(modbus_t *ctx, fd_set *rset, struct timeval *tv, int length_to_read);
+@@ -396,11 +464,18 @@ static int _modbus_rtu_receive(modbus_t *ctx, uint8_t *req)
+ 
+ static ssize_t _modbus_rtu_recv(modbus_t *ctx, uint8_t *rsp, int rsp_length)
+ {
++    modbus_rtu_t *ctx_rtu = ctx->backend_data;
++    ssize_t rc;
++
+ #if defined(_WIN32)
+-    return win32_ser_read(&((modbus_rtu_t *) ctx->backend_data)->w_ser, rsp, rsp_length);
++    rc = win32_ser_read(&ctx_rtu->w_ser, rsp, rsp_length);
+ #else
+-    return read(ctx->s, rsp, rsp_length);
++    rc = read(ctx->s, rsp, rsp_length);
+ #endif
++    if (rc > 0) {
++        ctx_rtu->last_activity = _modbus_rtu_now();
++    }
++    return rc;
+ }
+ 
+ static int _modbus_rtu_flush(modbus_t *);
+@@ -1491,5 +1566,13 @@ modbus_new_rtu(const char *device, int baud, char parity, int data_bit, int stop
+     ctx_rtu->confirmation_to_ignore = -1;
+     ctx_rtu->has_accepted_slaves = FALSE;
+ 
++    /* Modbus over serial line specification V1.02, 2.5.1.1: silence of 3.5
++       characters, or 1.75 ms above 19200 bauds */
++    ctx_rtu->char_time =
++        (1000000ULL * (1 + data_bit + (parity == 'N' ? 0 : 1) + stop_bit) + baud - 1) /
++        baud;
++    ctx_rtu->silence = baud > 19200 ? 1750 : (ctx_rtu->char_time * 7 + 1) / 2;
++    ctx_rtu->last_activity = 0;
++
+     return ctx;
+ }
+-- 
+2.39.5
+

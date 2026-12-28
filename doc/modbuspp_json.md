@@ -263,4 +263,6 @@ Here is an example of a Modbus router with three connections: a TCP connection t
 The first part of the file repeats the fields described in Device and corresponds to the configuration of the external connection.
 Then comes a `masters` array containing the internal connections; each object in the array represents a Modbus master identified by its `name` (string). **The `name` field is mandatory to identify each master**.
 
-Each object in the `masters` array contains a description of the internal connection (syntax identical to that of a Device), as well as a `slaves` array containing the slaves connected to this master. Each slave is described by an object in the `slaves` array with a syntax identical to that of a server (not a master, as previously indicated, the server connected to the outside needs to know the complete mapping).
+Each object in the `masters` array contains a description of the internal connection (syntax identical to that of a Device), as well as a `slaves` array containing the slaves connected to this master. Each slave is described by an object in the `slaves` array with a syntax identical to that of a server.
+
+For a slave of a master, the `blocks` array is not used and may be omitted: the router forwards the requests as they are, and the slave itself refuses the addresses that it does not have.

@@ -80,7 +80,8 @@ namespace Modbus {
        * @brief Set the before reply callback function @b cb of this slave
        *
        * This function is called before the main message manager responds to the
-       * master by sending it a response from the contents of the memory map.
+       * master by sending it a response from the contents of the memory map, or
+       * the response of the device if this slave is routed.
        */
       void setBeforeReplyCallback (Message::Callback cb);
 
@@ -88,7 +89,8 @@ namespace Modbus {
        * @brief Set the after reply callback function @b cb of this slave
        *
        * This function is called after the main message manager responds to the
-       * master by sending it a response from the contents of the memory map.
+       * master by sending it a response from the contents of the memory map, or
+       * the response of the device if this slave is routed.
        */
       void setAfterReplyCallback (Message::Callback cb);
 

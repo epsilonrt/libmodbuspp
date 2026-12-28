@@ -9,10 +9,15 @@ libmodbus and these patches are published under the LGPL-2.1-or-later license.
 
 | Patch | Origin | Why |
 |---|---|---|
-| 0001 | [#523](https://github.com/stephane/libmodbus/pull/523) | RTU servers with several slaves, routers |
+| 0001 | [#523](https://github.com/stephane/libmodbus/pull/523) | RTU servers with several slaves, routers: list of accepted addresses |
 | 0002 | libmodbuspp | build without a DLL with MSVC |
 | 0003 | [#866](https://github.com/stephane/libmodbus/pull/866), by StalderT | TCP on Windows |
 | 0004 | [#891](https://github.com/stephane/libmodbus/pull/891), by StalderT | RTU on Windows |
+| 0005 | libmodbuspp | RTU servers on a line shared with other slaves |
+| 0006 | libmodbuspp | silence required between two RTU frames |
+| 0007 | libmodbuspp | RTU servers on Windows: stop, and detect the loss of the port |
+| 0008 | libmodbuspp | error codes of a Windows serial port |
+| 0009 | libmodbuspp | link recovery of a master whose serial port was unplugged |
 
 When a new version of libmodbus contains one of these changes, the patch no longer
 applies: remove it.

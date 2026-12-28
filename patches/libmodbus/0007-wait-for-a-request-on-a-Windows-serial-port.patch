@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Mon, 28 Dec 2026 20:39:35 +0100
+Subject: [PATCH] wait for a request on a Windows serial port
+
+Without an indication timeout, an RTU server waits for a request forever
+on Windows, and it can't be stopped: a serial port isn't a socket, so
+select() can't be called before modbus_receive().
+modbus_rtu_wait_readable() waits for a limited time. The loss of the port
+is now reported with EBADF, errno was not set.
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+---
+ src/modbus-rtu.c | 36 ++++++++++++++++++++++++++++++++++++
+ src/modbus-rtu.h |  6 ++++++
+ 2 files changed, 42 insertions(+)
+
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index d973591..973d34c 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -7,6 +7,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: no FD_SETSIZE limit on Windows
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: silence between RTU frames
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: wait for a request on Windows
+  */
+ 
+ #include <errno.h>
+@@ -1331,6 +1332,39 @@ int modbus_rtu_set_accepted_slaves(modbus_t *ctx, const uint8_t *slaves, int nb)
+     return 0;
+ }
+ 
++#if defined(_WIN32)
++/* A serial port isn't a socket on Windows, so a server can't call select() to
++   wait for a request while it watches for something else, such as a request to
++   stop. This function waits msec milliseconds at most, and keeps the byte
++   received for modbus_receive().
++   Returns 1 if there is something to receive, 0 if there is nothing, -1 and
++   EBADF if the port is lost. */
++int modbus_rtu_wait_readable(modbus_t *ctx, uint32_t msec)
++{
++    struct win32_ser *ws;
++    struct timeval tv;
++    DWORD errors;
++    int rc;
++
++    if (ctx == NULL || ctx->backend->backend_type != _MODBUS_BACKEND_TYPE_RTU) {
++        errno = EINVAL;
++        return -1;
++    }
++
++    ws = &((modbus_rtu_t *) ctx->backend_data)->w_ser;
++    tv.tv_sec = msec / 1000;
++    tv.tv_usec = (msec % 1000) * 1000;
++
++    rc = win32_ser_select(ws, 1, &tv);
++    /* Some drivers report a timeout after the device was unplugged */
++    if (rc < 0 || (rc == 0 && !ClearCommError(ws->fd, &errors, NULL))) {
++        errno = EBADF;
++        return -1;
++    }
++    return rc;
++}
++#endif
++
+ static void _modbus_rtu_close(modbus_t *ctx)
+ {
+     /* Restore line settings and close file descriptor in RTU mode */
+@@ -1399,6 +1433,8 @@ _modbus_rtu_select(modbus_t *ctx, fd_set *rset, struct timeval *tv, int length_t
+     }
+ 
+     if (s_rc < 0) {
++        /* The port is lost */
++        errno = EBADF;
+         return -1;
+     }
+ #else
+diff --git a/src/modbus-rtu.h b/src/modbus-rtu.h
+index 9acb835..f6749ef 100644
+--- a/src/modbus-rtu.h
++++ b/src/modbus-rtu.h
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: LGPL-2.1-or-later
+  *
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: accept several slave addresses
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: wait for a request on Windows
+  */
+ 
+ #ifndef MODBUS_RTU_H
+@@ -43,6 +44,11 @@ MODBUS_API int modbus_rtu_get_rts_delay(modbus_t *ctx);
+ MODBUS_API int
+ modbus_rtu_set_accepted_slaves(modbus_t *ctx, const uint8_t *slaves, int nb);
+ 
++#if defined(_WIN32)
++/* Waits for something to receive, msec milliseconds at most */
++MODBUS_API int modbus_rtu_wait_readable(modbus_t *ctx, uint32_t msec);
++#endif
++
+ MODBUS_END_DECLS
+ 
+ #endif /* MODBUS_RTU_H */

@@ -37,15 +37,20 @@ namespace Modbus {
       virtual bool open();
       virtual void close();
       int task (int rc);
+      int forward (Device * dev, int rc);
+      void acceptSlaves();
+      bool reopen (Device * dev);
+      bool pause (long ms) const;
 
       BufferedSlave * addSlave (int slaveAddr, Device * master);
 
       static void loop (std::future<void> run, Private * d);
       static int receive (Private * d);
-      int waitReadable (int fd, long timeout_ms) const;
+      int waitReadable (int fd, long timeout_ms);
 
       int sock;
       std::atomic<bool> stopping; // asks the receiving thread to return
+      bool lost; // the link could not be opened again
       std::shared_ptr<Request> req;
       std::map <int, std::shared_ptr<BufferedSlave>> slave;
       std::future<int> receiveTask;

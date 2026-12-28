@@ -1,0 +1,342 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Mon, 28 Dec 2026 16:37:57 +0100
+Subject: [PATCH 5/6] follow the exchanges of the other slaves of an RTU line
+
+After a request to another slave, a server ignored the next message, assumed
+to be its response. If this slave didn't respond, this was a new request,
+maybe to this server, and it was lost. The rest of a damaged message was also
+taken for the beginning of the next one.
+
+- A message from another address is a new request.
+- A message from the same address that isn't a valid response is read again as
+  a request: the master has repeated it.
+- After a CRC error, the line is read until it's quiet.
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+---
+ src/modbus-private.h     | 10 +++++
+ src/modbus-rtu-private.h |  4 +-
+ src/modbus-rtu.c         | 74 ++++++++++++++++++++++++++++-----
+ src/modbus.c             | 88 ++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 164 insertions(+), 12 deletions(-)
+
+diff --git a/src/modbus-private.h b/src/modbus-private.h
+index 8aaaf0e..0ca4135 100644
+--- a/src/modbus-private.h
++++ b/src/modbus-private.h
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: LGPL-2.1-or-later
+  *
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: no FD_SETSIZE limit on Windows
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
+  */
+ 
+ #ifndef MODBUS_PRIVATE_H
+@@ -68,6 +69,11 @@ typedef enum {
+  *  | Client | ---------------------->| Server |
+  *  ---------- Confirmation  Response ----------
+  */
++/* Time in microseconds without any byte after which an RTU line is considered as
++   quiet. The USB adapters keep the bytes received for up to 16 ms, so it must be
++   longer than the 3.5 characters of the specification. */
++#define _RTU_QUIET_TIME 20000
++
+ typedef enum {
+     /* Request message on the server side */
+     MSG_INDICATION,
+@@ -121,6 +127,10 @@ struct _modbus {
+     struct timeval response_timeout;
+     struct timeval byte_timeout;
+     struct timeval indication_timeout;
++    /* RTU server waiting for the end of the exchange between the master and
++       another slave: address of this slave, otherwise -1. Reset as soon as the
++       message received is known to be a request. */
++    int ignored_slave;
+     const modbus_backend_t *backend;
+     void *backend_data;
+ };
+diff --git a/src/modbus-rtu-private.h b/src/modbus-rtu-private.h
+index ce91325..f6d3c28 100644
+--- a/src/modbus-rtu-private.h
++++ b/src/modbus-rtu-private.h
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: LGPL-2.1-or-later
+  *
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: accept several slave addresses
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
+  */
+ 
+ #ifndef MODBUS_RTU_PRIVATE_H
+@@ -82,7 +83,8 @@ typedef struct _modbus_rtu {
+     int onebyte_time;
+     void (*set_rts)(modbus_t *ctx, int on);
+ #endif
+-    /* To handle many slaves on the same link */
++    /* To handle many slaves on the same link: slave whose confirmation must be
++       ignored, or -1 */
+     int confirmation_to_ignore;
+     /* Set of the slave addresses accepted by a server, one bit per address */
+     uint8_t accepted_slaves[32];
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index 0a137fe..dcf8ccb 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -5,6 +5,7 @@
+  *
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: accept several slave addresses
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: no FD_SETSIZE limit on Windows
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
+  */
+ 
+ #include <errno.h>
+@@ -268,6 +269,9 @@ static void _modbus_rtu_ioctl_rts(modbus_t *ctx, int on)
+ 
+ static ssize_t _modbus_rtu_send(modbus_t *ctx, const uint8_t *req, int req_length)
+ {
++    /* The server has responded: the exchange is over */
++    ((modbus_rtu_t *) ctx->backend_data)->confirmation_to_ignore = -1;
++
+ #if defined(_WIN32)
+     modbus_rtu_t *ctx_rtu = ctx->backend_data;
+     DWORD n_bytes = 0;
+@@ -319,24 +323,72 @@ static ssize_t _modbus_rtu_send(modbus_t *ctx, const uint8_t *req, int req_lengt
+ #endif
+ }
+ 
++static ssize_t _modbus_rtu_recv(modbus_t *ctx, uint8_t *rsp, int rsp_length);
++static int
++_modbus_rtu_select(modbus_t *ctx, fd_set *rset, struct timeval *tv, int length_to_read);
++
++/* Discards the bytes received until the line is quiet, so that the rest of a
++   damaged message isn't taken for the beginning of the next one */
++static void _modbus_rtu_discard(modbus_t *ctx)
++{
++    uint8_t trash[MODBUS_RTU_MAX_ADU_LENGTH];
++    int nb_max = 16;
++
++    while (nb_max-- > 0) {
++        struct timeval tv = {0, _RTU_QUIET_TIME};
++        fd_set rset;
++
++        FD_ZERO(&rset);
++        if (ctx->s >= 0) {
++            FD_SET(ctx->s, &rset);
++        }
++        if (_modbus_rtu_select(ctx, &rset, &tv, sizeof(trash)) == -1 ||
++            _modbus_rtu_recv(ctx, trash, sizeof(trash)) <= 0) {
++            break;
++        }
++    }
++}
++
++/* There is only one exchange at a time on the line: a request, then the response
++   of the slave, or nothing if it doesn't respond. After a request to another
++   slave, a server must wait for the end of this exchange. The request is for
++   another slave if its address isn't accepted, or if the server didn't respond
++   before receiving again. */
+ static int _modbus_rtu_receive(modbus_t *ctx, uint8_t *req)
+ {
+     int rc;
++    int saved_errno;
++    int is_request;
+     modbus_rtu_t *ctx_rtu = ctx->backend_data;
++    const int ignored_slave = ctx_rtu->confirmation_to_ignore;
++
++    ctx->ignored_slave = ignored_slave;
++    rc = _modbus_receive_msg(
++        ctx, req, ignored_slave >= 0 ? MSG_CONFIRMATION : MSG_INDICATION);
++    saved_errno = errno;
++    is_request = ctx->ignored_slave < 0;
++    ctx->ignored_slave = -1;
++    ctx_rtu->confirmation_to_ignore = -1;
++
++    if (rc >= 0 && is_request && req[0] != MODBUS_BROADCAST_ADDRESS) {
++        /* The next expected message is a confirmation to ignore, unless the
++           server sends one itself */
++        ctx_rtu->confirmation_to_ignore = req[0];
++    } else if (rc == -1) {
++        if (saved_errno == EMBBADCRC || saved_errno == EMBBADDATA) {
++            _modbus_rtu_discard(ctx);
++        }
++        errno = saved_errno;
++    }
+ 
+-    if (ctx_rtu->confirmation_to_ignore) {
+-        (void) _modbus_receive_msg(ctx, req, MSG_CONFIRMATION);
+-        /* Ignore errors and reset the flag */
+-        ctx_rtu->confirmation_to_ignore = FALSE;
+-        rc = 0;
++    if (!is_request) {
+         if (ctx->debug) {
+             printf("Confirmation to ignore\n");
+         }
+-    } else {
+-        rc = _modbus_receive_msg(ctx, req, MSG_INDICATION);
+-        if (rc == 0) {
+-            /* The next expected message is a confirmation to ignore */
+-            ctx_rtu->confirmation_to_ignore = TRUE;
++        /* A damaged or missing confirmation isn't an error for this server */
++        if (rc > 0 || saved_errno == EMBBADCRC || saved_errno == EMBBADDATA ||
++            saved_errno == ETIMEDOUT) {
++            rc = 0;
+         }
+     }
+     return rc;
+@@ -1436,7 +1488,7 @@ modbus_new_rtu(const char *device, int baud, char parity, int data_bit, int stop
+     ctx_rtu->rts_delay = ctx_rtu->onebyte_time;
+ #endif
+ 
+-    ctx_rtu->confirmation_to_ignore = FALSE;
++    ctx_rtu->confirmation_to_ignore = -1;
+     ctx_rtu->has_accepted_slaves = FALSE;
+ 
+     return ctx;
+diff --git a/src/modbus.c b/src/modbus.c
+index 002e61c..bacdee7 100644
+--- a/src/modbus.c
++++ b/src/modbus.c
+@@ -8,6 +8,7 @@
+  * This library implements the Modbus protocol.
+  * http://libmodbus.org/
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: receive without a socket (RTU on Windows)
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
+  */
+ 
+ #include <errno.h>
+@@ -45,6 +46,7 @@ const unsigned int libmodbus_version_micro = LIBMODBUS_VERSION_MICRO;
+ typedef enum {
+     _STEP_FUNCTION,
+     _STEP_META,
++    _STEP_REPEATED_REQUEST,
+     _STEP_DATA
+ } _step_t;
+ 
+@@ -365,6 +367,47 @@ compute_data_length_after_meta(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+    - read() or recv() error codes
+ */
+ 
++/* Length of the requests to read bits or registers, in RTU */
++#define _MIN_REQ_LENGTH_RTU 8
++
++/* Checks a message without any side effect */
++static int is_valid_message(modbus_t *ctx, uint8_t *msg, int msg_length)
++{
++    const int debug = ctx->debug;
++    const int error_recovery = ctx->error_recovery;
++    int rc;
++
++    ctx->debug = FALSE;
++    ctx->error_recovery = MODBUS_ERROR_RECOVERY_NONE;
++    rc = ctx->backend->check_integrity(ctx, msg, msg_length);
++    ctx->debug = debug;
++    ctx->error_recovery = error_recovery;
++    return rc != -1;
++}
++
++/* The message was read as the response of the slave ignored. If it's not one,
++   the master may have repeated its request to this slave: returns the number of
++   bytes still to be read to get this request, or 0 if it can't be a request. */
++static int compute_remaining_request_length(modbus_t *ctx, uint8_t *msg, int msg_length)
++{
++    const int function = msg[ctx->backend->header_length];
++    int length = ctx->backend->header_length + 1 +
++                 compute_meta_length_after_function(function, MSG_INDICATION);
++
++    if (is_valid_message(ctx, msg, msg_length)) {
++        return 0;
++    }
++
++    /* The length of the data may still be missing: read the meta before */
++    if (msg_length >= length) {
++        length += compute_data_length_after_meta(ctx, msg, MSG_INDICATION);
++    }
++    if (length <= msg_length || length > (int) ctx->backend->max_adu_length) {
++        return 0;
++    }
++    return length - msg_length;
++}
++
+ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+ {
+     int rc;
+@@ -372,6 +415,7 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+     struct timeval tv;
+     struct timeval *p_tv;
+     unsigned int length_to_read;
++    unsigned int response_rest = 0;
+     int msg_length = 0;
+     _step_t step;
+ #ifdef _WIN32
+@@ -514,6 +558,12 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+         if (length_to_read == 0) {
+             switch (step) {
+             case _STEP_FUNCTION:
++                if (ctx->ignored_slave >= 0 && msg[0] != ctx->ignored_slave) {
++                    /* The slave ignored didn't respond, and the master has
++                       started another exchange */
++                    ctx->ignored_slave = -1;
++                    msg_type = MSG_INDICATION;
++                }
+                 /* Function code position */
+                 length_to_read = compute_meta_length_after_function(
+                     msg[ctx->backend->header_length], msg_type);
+@@ -529,10 +579,46 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+                     return -1;
+                 }
+                 step = _STEP_DATA;
++                if (ctx->ignored_slave >= 0 &&
++                    msg[ctx->backend->header_length] <= MODBUS_FC_READ_INPUT_REGISTERS &&
++                    msg_length + length_to_read > _MIN_REQ_LENGTH_RTU) {
++                    /* It may also be the same request, repeated by the master:
++                       check it as soon as it would be complete */
++                    response_rest = msg_length + length_to_read - _MIN_REQ_LENGTH_RTU;
++                    length_to_read = _MIN_REQ_LENGTH_RTU - msg_length;
++                    step = _STEP_REPEATED_REQUEST;
++                }
++                break;
++            case _STEP_REPEATED_REQUEST:
++                if (is_valid_message(ctx, msg, msg_length)) {
++                    ctx->ignored_slave = -1;
++                } else {
++                    length_to_read = response_rest;
++                    step = _STEP_DATA;
++                }
+                 break;
+             default:
+                 break;
+             }
++
++            if (length_to_read == 0 && ctx->ignored_slave >= 0) {
++                length_to_read = compute_remaining_request_length(ctx, msg, msg_length);
++                if (length_to_read != 0) {
++                    ctx->ignored_slave = -1;
++                    msg_type = MSG_INDICATION;
++                    step = msg_length < (int) (ctx->backend->header_length + 1 +
++                                               compute_meta_length_after_function(
++                                                   msg[ctx->backend->header_length],
++                                                   msg_type))
++                               ? _STEP_META
++                               : _STEP_DATA;
++                    /* The rest of a request is already there, or about to be */
++                    tv.tv_sec = 0;
++                    tv.tv_usec = _RTU_QUIET_TIME;
++                    p_tv = &tv;
++                    continue;
++                }
++            }
+         }
+ 
+         if (length_to_read > 0 &&
+@@ -2002,6 +2088,8 @@ void _modbus_init_common(modbus_t *ctx)
+ 
+     ctx->indication_timeout.tv_sec = 0;
+     ctx->indication_timeout.tv_usec = 0;
++
++    ctx->ignored_slave = -1;
+ }
+ 
+ /* Define the slave number */
+-- 
+2.39.5
+
