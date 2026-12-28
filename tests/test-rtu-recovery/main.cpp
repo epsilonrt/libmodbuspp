@@ -36,11 +36,14 @@ class Adapter {
 
       fd = posix_openpt (O_RDWR | O_NOCTTY);
       CHECK (fd >= 0 && grantpt (fd) == 0 && unlockpt (fd) == 0);
-      CHECK (tcgetattr (fd, &tio) == 0);
+      const std::string name (ptsname (fd));
+      // macOS only accepts the settings on this side
+      keep = open (name.c_str(), O_RDWR | O_NOCTTY);
+      CHECK (keep >= 0 && tcgetattr (keep, &tio) == 0);
       cfmakeraw (&tio);
-      CHECK (tcsetattr (fd, TCSANOW, &tio) == 0);
+      CHECK (tcsetattr (keep, TCSANOW, &tio) == 0);
       unlink (portLink);
-      CHECK (symlink (ptsname (fd), portLink) == 0);
+      CHECK (symlink (name.c_str(), portLink) == 0);
       slave = std::thread (&Adapter::run, this);
     }
     ~Adapter () {
@@ -48,6 +51,7 @@ class Adapter {
       slave.join();
       unlink (portLink);
       close (fd);
+      close (keep);
     }
 
   private:
@@ -72,12 +76,10 @@ class Adapter {
             len = 0;
           }
         }
-        else if (p.revents) {
-          sleepMs (5); // nobody has opened the port
-        }
       }
     }
     int fd;
+    int keep;
     std::atomic<bool> stop;
     std::thread slave;
 };
