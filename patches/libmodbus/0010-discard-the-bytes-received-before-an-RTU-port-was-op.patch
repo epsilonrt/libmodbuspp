@@ -1,0 +1,126 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Tue, 29 Dec 2026 11:03:04 +0100
+Subject: [PATCH] discard the bytes received before an RTU port was opened
+
+If other devices use the line while the port is closed, a USB adapter gives
+the last bytes it has seen about 15 ms after the opening. They were taken for
+the start of the first response: "Invalid CRC". Before the first frame sent
+after an opening, wait for these bytes and discard them.
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+---
+ src/modbus-rtu-private.h |  3 +++
+ src/modbus-rtu.c         | 37 +++++++++++++++++++++++++++++--------
+ 2 files changed, 32 insertions(+), 8 deletions(-)
+
+diff --git a/src/modbus-rtu-private.h b/src/modbus-rtu-private.h
+index f2a7e42..64a5f8e 100644
+--- a/src/modbus-rtu-private.h
++++ b/src/modbus-rtu-private.h
+@@ -6,6 +6,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: accept several slave addresses
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: silence between RTU frames
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-29: discard the bytes received before the port was opened
+  */
+ 
+ #ifndef MODBUS_RTU_PRIVATE_H
+@@ -96,6 +97,8 @@ typedef struct _modbus_rtu {
+     uint64_t silence;
+     /* End of the last frame sent or received, in us, 0 if there is none */
+     uint64_t last_activity;
++    /* Opening of the port, in us */
++    uint64_t opened;
+ } modbus_rtu_t;
+ 
+ #endif /* MODBUS_RTU_PRIVATE_H */
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index 5457dba..c26e753 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -9,6 +9,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: silence between RTU frames
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: wait for a request on Windows
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: set errno on Windows
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-29: discard the bytes received before the port was opened
+  */
+ 
+ #include <errno.h>
+@@ -309,17 +310,10 @@ static uint64_t _modbus_rtu_now(void)
+ #endif
+ }
+ 
+-/* A slave detects the start of a frame by the silence before it. Waits for the
+-   missing part of this silence only. */
+-static void _modbus_rtu_wait_silence(modbus_t *ctx)
++static void _modbus_rtu_wait_until(uint64_t end)
+ {
+-    modbus_rtu_t *ctx_rtu = ctx->backend_data;
+-    const uint64_t end = ctx_rtu->last_activity + ctx_rtu->silence;
+     uint64_t now;
+ 
+-    if (ctx_rtu->last_activity == 0) {
+-        return;
+-    }
+     while ((now = _modbus_rtu_now()) < end) {
+ #if defined(_WIN32)
+         /* Sleep(1) may last more than 15 ms */
+@@ -332,6 +326,28 @@ static void _modbus_rtu_wait_silence(modbus_t *ctx)
+     }
+ }
+ 
++/* A USB adapter keeps the last bytes it has seen on the line while its port was
++   closed, and gives them after its latency time: 16 ms by default with FTDI */
++#define _MODBUS_RTU_OPENING_TIME 30000
++
++static int _modbus_rtu_flush(modbus_t *);
++
++/* A slave detects the start of a frame by the silence before it. Waits for the
++   missing part of this silence only. */
++static void _modbus_rtu_wait_silence(modbus_t *ctx)
++{
++    modbus_rtu_t *ctx_rtu = ctx->backend_data;
++
++    if (ctx_rtu->last_activity != 0) {
++        _modbus_rtu_wait_until(ctx_rtu->last_activity + ctx_rtu->silence);
++    } else if (ctx_rtu->opened != 0) {
++        /* First frame since the opening: what was received before it cannot be
++           the response */
++        _modbus_rtu_wait_until(ctx_rtu->opened + _MODBUS_RTU_OPENING_TIME);
++        _modbus_rtu_flush(ctx);
++    }
++}
++
+ static ssize_t _modbus_rtu_write(modbus_t *ctx, const uint8_t *req, int req_length)
+ {
+     /* The server has responded: the exchange is over */
+@@ -703,6 +719,8 @@ static int _modbus_rtu_connect(modbus_t *ctx)
+         return -1;
+     }
+ 
++    ctx_rtu->opened = _modbus_rtu_now();
++    ctx_rtu->last_activity = 0;
+     return 0;
+ }
+ #else
+@@ -1105,6 +1123,8 @@ static int _modbus_rtu_connect(modbus_t *ctx)
+     }
+ #endif
+ 
++    ctx_rtu->opened = _modbus_rtu_now();
++    ctx_rtu->last_activity = 0;
+     return 0;
+ }
+ #endif
+@@ -1640,6 +1660,7 @@ modbus_new_rtu(const char *device, int baud, char parity, int data_bit, int stop
+         baud;
+     ctx_rtu->silence = baud > 19200 ? 1750 : (ctx_rtu->char_time * 7 + 1) / 2;
+     ctx_rtu->last_activity = 0;
++    ctx_rtu->opened = 0;
+ 
+     return ctx;
+ }
+-- 
+2.39.5
+
