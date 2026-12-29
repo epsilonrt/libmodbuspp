@@ -133,7 +133,7 @@ static long serverSilence (const std::string & settings) {
 
 // A USB adapter gives the last bytes seen on the line while its port was closed
 // a few milliseconds after the opening: they are not the start of the response.
-// Checks that the first request waits for them, then that they are discarded.
+// Checks that the opening waits for them, then that they are discarded.
 // Only the shortest times are checked: the computer may be slow at any time.
 static void staleBytes () {
   std::string port;
@@ -173,7 +173,30 @@ static void staleBytes () {
   std::cout << "first request " << first << " us after the opening, second exchange "
             << second << " us" << std::endl;
   CHECK (first >= 30000);
-  CHECK (second < 25000); // only the first request waits
+  CHECK (second < 25000); // only the opening waits
+}
+
+// The same bytes may hold a whole request: a server must not run it when it starts.
+static void staleRequest () {
+  std::string port;
+  int fd = openPty (port), keep = openRaw (port);
+
+  Server srv (Rtu, port, "38400E1");
+  srv.addSlave (1).setBlock (HoldingRegister, 1);
+  for (int opening = 0; opening < 5; opening++) {
+    uint8_t rsp[7];
+
+    writeFrame (fd, { 1, 6, 0, 0, 0x12, 0x34 }); // writes 0x1234 to the register 1
+    CHECK (srv.open() && srv.run());
+    std::this_thread::sleep_for (std::chrono::milliseconds (150));
+    // Its response would come before this one
+    writeFrame (fd, { 1, 3, 0, 0, 0, 1 });
+    readFrame (fd, rsp, sizeof (rsp));
+    CHECK (rsp[1] == 3 && rsp[2] == 2 && rsp[3] == 0 && rsp[4] == 0);
+    srv.close();
+  }
+  close (keep);
+  close (fd);
 }
 
 int main () {
@@ -186,6 +209,7 @@ int main () {
   bool ok = true;
 
   staleBytes();
+  staleRequest();
 
   for (const auto & l : lines) {
     long read = masterSilence (l.settings, false);
