@@ -1,0 +1,47 @@
+#!/bin/bash
+# Check the macOS packages of build/: check-macos-package [tag]
+# The package version is written on the last line.
+set -euo pipefail
+tag=${1:-}
+fail() { echo "Error: $*" >&2; exit 1; }
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+
+pkg=$(ls build/libmodbuspp_*_macos_universal.pkg) || fail "no package"
+[ "$(wc -l <<<"$pkg")" -eq 1 ] || fail "several packages: $pkg"
+[ -f "${pkg%.pkg}.tar.gz" ] || fail "no archive"
+version=$(basename "$pkg" | cut -d_ -f2)
+# Version used by CMake when 'git describe' finds no annotated tag
+[ "$version" != 1.0.0 ] || fail "version 1.0.0 looks like the git describe fallback"
+[ -z "$tag" ] || [ "$version" = "${tag#v}" ] ||
+  fail "tag $tag does not match package version $version (is it an annotated tag vX.Y.Z?)"
+
+pkgutil --expand-full "$pkg" "$tmp/pkg"
+grep -q 'identifier="fr.epsilonrt.libmodbuspp"' "$tmp/pkg/PackageInfo" || fail "wrong identifier"
+root=$tmp/pkg/Payload/usr/local
+modes=$(tar -tvzf "${pkg%.pkg}.tar.gz" | awk '$1 ~ /^d/ { print $1 }' | sort -u)
+[ "$modes" = drwxr-xr-x ] || fail "directory modes: $modes"
+outside=$(cd "$tmp/pkg/Payload" && find . ! -type d ! -path './usr/local/*')
+[ -z "$outside" ] || fail "files outside /usr/local: $outside"
+for f in lib/libmodbuspp.{1.dylib,dylib,a} include/modbuspp.h include/modbuspp/libmodbus/modbus.h \
+    lib/pkgconfig/modbuspp.pc lib/modbuspp/cmake/modbuspp-config.cmake \
+    share/modbuspp/{COPYING.LESSER,LICENSE.nlohmann-json}; do
+  [ -e "$root/$f" ] || fail "missing $f"
+done
+
+dylib=$root/lib/libmodbuspp.1.dylib
+for lib in "$dylib" "$root/lib/libmodbuspp.a"; do
+  archs=$(lipo -archs "$lib" | tr ' ' '\n' | sort | xargs)
+  [ "$archs" = "arm64 x86_64" ] || fail "$lib: architectures $archs"
+done
+[ "$(otool -D "$dylib" | grep -v ':$' | sort -u)" = /usr/local/lib/libmodbuspp.1.dylib ] ||
+  fail "wrong install name"
+# Only libraries of macOS
+others=$(otool -L "$dylib" | awk '/^\t/ { print $1 }' |
+  grep -v -e '^/usr/lib/' -e '^/System/' -e '^/usr/local/lib/libmodbuspp\.1\.dylib$' || true)
+[ -z "$others" ] || fail "unexpected dependencies: $others"
+for arch in arm64 x86_64; do
+  minos=$(vtool -arch $arch -show-build "$dylib" | awk '$1 == "minos" || ($1 == "version" && !v++) { print $2; exit }')
+  [ "$minos" = 11.0 ] || fail "$arch needs macOS $minos"
+done
+echo "$(basename "$pkg"): checks passed"
+echo "$version"

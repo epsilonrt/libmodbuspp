@@ -1,0 +1,135 @@
+name: Build macOS Package
+
+on:
+  push:
+    branches: [ master, dev ]
+    tags:
+      - 'v*.*.*'
+  pull_request:
+    branches: [ master, dev ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Cancel redundant runs of the same pull request
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # Sets pipefail: without it, tee hides a failed check
+    shell: bash
+
+jobs:
+  # One package for Intel and Apple Silicon
+  package-macos:
+    runs-on: macos-15
+    outputs:
+      version: ${{ steps.pkg.outputs.version }}
+
+    steps:
+    # The full history (with tags) is required: the version comes from 'git describe'
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    # On a tag run, actions/checkout turns the annotated tag into a lightweight one,
+    # which 'git describe' ignores
+    - name: Fetch annotated tags
+      run: git fetch --force --tags origin
+
+    - name: Fetch the submodules
+      run: git submodule update --init --depth 1 3rdparty/json 3rdparty/libmodbus
+
+    - name: Build and package
+      run: .github/scripts/build-macos-package
+
+    - name: Check packages
+      id: pkg
+      env:
+        TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      run: |
+        .github/scripts/check-macos-package "$TAG" | tee check.log
+        echo "version=$(tail -n 1 check.log)" >> "$GITHUB_OUTPUT"
+
+    - name: Upload macOS packages artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: modbuspp_macos
+        path: |
+          build/*.pkg
+          build/libmodbuspp_*.tar.gz
+        if-no-files-found: error
+
+  # Install the package on other machines, where nothing else is installed
+  try-package:
+    needs: package-macos
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ macos-15, macos-15-intel, macos-26 ]
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: modbuspp_macos
+        path: dist
+
+    - name: Install
+      run: |
+        command -v pkg-config || brew install pkgconf
+        sudo installer -pkg dist/*.pkg -target /
+
+    - name: Use the package
+      run: .github/scripts/try-macos-package "${{ needs.package-macos.outputs.version }}"
+
+  # Add the packages to the release, created by the workflow of the Linux packages
+  # for a tag vX.Y.Z carried by master
+  publish-release:
+    needs: try-package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Check tag is on master
+      id: check_branch
+      run: |
+        if git branch -r --contains "$GITHUB_SHA" | grep -qx ' *origin/master'; then
+          echo "ON_MASTER=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "Tag is not on master, skipping release"
+          echo "ON_MASTER=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Download packages
+      if: steps.check_branch.outputs.ON_MASTER == 'true'
+      uses: actions/download-artifact@v4
+      with:
+        name: modbuspp_macos
+        path: dist
+
+    - name: Add to the release
+      if: steps.check_branch.outputs.ON_MASTER == 'true'
+      run: |
+        for i in $(seq 60); do
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            exec gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          fi
+          sleep 30
+        done
+        echo "Error: no release $GITHUB_REF_NAME after 30 minutes" >&2
+        exit 1

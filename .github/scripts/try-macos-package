@@ -1,0 +1,21 @@
+#!/bin/bash
+# Build and run programs with the package installed in /usr/local, with CMake and
+# pkg-config: try-macos-package version
+set -euo pipefail
+version=$1
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+
+cmake -S tests/test-install -B "$tmp/b" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$tmp/b"
+for program in use-modbuspp use-modbuspp-static; do
+  "$tmp/b/$program" | tee "$tmp/out"
+  # Between two releases, the program prints X.Y-Z-gSHA1
+  found=$(sed -E 's/^libmodbuspp ([0-9]+\.[0-9]+)[-.]([0-9]+).*/\1.\2/' "$tmp/out")
+  [ "$found" = "$version" ] || { echo "Error: version $found" >&2; exit 1; }
+done
+
+export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig
+[ "$(pkg-config --modversion modbuspp)" = "$version" ]
+c++ -std=c++11 tests/test-install/main.cpp -o "$tmp/pc" $(pkg-config --cflags --libs modbuspp)
+otool -L "$tmp/pc" | grep -F /usr/local/lib/libmodbuspp.1.dylib
+"$tmp/pc"
