@@ -131,6 +131,42 @@ static long serverSilence (const std::string & settings) {
   return shortest;
 }
 
+// A USB adapter gives the last bytes seen on the line while its port was closed
+// a few milliseconds after the opening: they are not the start of the response
+static void staleBytes () {
+  std::string port;
+  int fd = openPty (port), keep = openRaw (port);
+
+  Master mb (Rtu, port, "38400E1");
+  Slave & slv = mb.addSlave (1);
+  for (int opening = 0; opening < 5; opening++) {
+    std::thread line ([fd] {
+      const uint8_t stale[] = { 0, 0x17 };
+      uint8_t req[8];
+
+      std::this_thread::sleep_for (std::chrono::milliseconds (15));
+      CHECK (write (fd, stale, sizeof (stale)) == sizeof (stale));
+      for (int i = 0; i < 2; i++) {
+        readFrame (fd, req, sizeof (req));
+        writeFrame (fd, { 1, 4, 2, 0x12, 0x34 });
+      }
+    });
+    CHECK (mb.open());
+    for (int i = 0; i < 2; i++) {
+      uint16_t value = 0;
+      Clock::time_point t = Clock::now();
+
+      CHECK (slv.readInputRegisters (1, &value) == 1 && value == 0x1234);
+      // Only the first request waits
+      CHECK (us (Clock::now() - t) < (i == 0 ? 200000 : 25000));
+    }
+    line.join();
+    mb.close();
+  }
+  close (keep);
+  close (fd);
+}
+
 int main () {
   struct { const char * settings; long min; } lines[] = {
     { "9600E1", 4010 }, // 3.5 characters of 11 bits
@@ -139,6 +175,8 @@ int main () {
     { "115200N2", 1750 }
   };
   bool ok = true;
+
+  staleBytes();
 
   for (const auto & l : lines) {
     long read = masterSilence (l.settings, false);
