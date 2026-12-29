@@ -69,6 +69,7 @@ Other fields are optional, here is their description:
   - `rts`: RTS line state, can be `up`, `down`, or `none`, default is `none`. Related function: `Device::setRts()`.
   - `rts-delay`: RTS line delay in milliseconds. Related function: `Device::setRtsDelay()`.
 - `recovery-link`: Enables automatic reconnection in case of link loss. Related function: `Device::setRecoveryLink()`.
+- `max-clients`: Server or router in TCP only: maximum number of clients connected at the same time, from 1 to 60, 8 by default. Related function: `Server::setMaxClients()`.
 
 ## Master
 

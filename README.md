@@ -199,6 +199,9 @@ respond), and exception 10 if the link to the slave is lost.
 The tables ("blocks") declared for a routed slave are not used, and may be
 omitted: only the slave knows what it has.
 
+Several TCP clients may be connected to the router at the same time, see
+[below](#several-tcp-clients).
+
 All this can be described in a JSON file, which allows you to simply modify the 
 routing structure without having to recompile.
 
@@ -321,6 +324,19 @@ exchanges with the master, and ignores them.
 With `recovery-link`, a server or a router whose serial port disappears tries to
 open it again every second. As the number of a USB adapter may change, use its
 name in `/dev/serial/by-id`.
+
+### Several TCP clients
+
+A server or a router in TCP accepts several clients at the same time, 8 by
+default. This maximum may be changed with `Server::setMaxClients()`, or
+`max-clients` in the JSON file, from 1 to 60. A new client beyond the maximum
+takes the place of the one that has been silent for the longest time.
+
+The clients are served in turn, one request at a time. There is therefore only
+one exchange at a time on the RS485 line of a router. If a slave does not
+answer, all the clients wait for the end of its response timeout: choose a short
+`response-timeout` for the masters of the router, and a longer one for its
+clients.
 
 ### The libmodbus included in libmodbuspp
 

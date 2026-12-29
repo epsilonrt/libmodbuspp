@@ -17,9 +17,11 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <map>
 #include <future>
 #include <thread>
+#include <vector>
 #include <modbuspp/server.h>
 #include "device_p.h"
 
@@ -36,6 +38,7 @@ namespace Modbus {
 
       virtual bool open();
       virtual void close();
+      virtual bool isConnected() const;
       int task (int rc);
       int forward (Device * dev, int rc);
       void acceptSlaves();
@@ -47,8 +50,24 @@ namespace Modbus {
       static void loop (std::future<void> run, Private * d);
       static int receive (Private * d);
       int waitReadable (int fd, long timeout_ms);
+      int waitClient ();
+      void acceptClient (const std::vector<bool> & waiting);
+      void dropClient (size_t index);
 
-      int sock;
+      // A connected TCP client. The context of libmodbus only knows the socket of
+      // the client being served.
+      struct Client {
+        int sock;
+        std::chrono::steady_clock::time_point last; // connection or last request
+      };
+      static const int MaxClientsLimit = 60; // 64 sockets in a fd_set on Windows
+
+      int sock; // listening socket
+      std::vector<Client> clients; // only for the receiving thread
+      std::atomic<size_t> connected; // number of clients, for the other threads
+      size_t next; // the first client to look at, so that each one has its turn
+      int maxClients;
+      bool clientLost; // the last error only concerns a client, already removed
       std::atomic<bool> stopping; // asks the receiving thread to return
       bool lost; // the link could not be opened again
       std::shared_ptr<Request> req;

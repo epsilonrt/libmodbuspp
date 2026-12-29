@@ -131,6 +131,51 @@ static long serverSilence (const std::string & settings) {
   return shortest;
 }
 
+// A USB adapter gives the last bytes seen on the line while its port was closed
+// a few milliseconds after the opening: they are not the start of the response.
+// Checks that the first request waits for them, then that they are discarded.
+// Only the shortest times are checked: the computer may be slow at any time.
+static void staleBytes () {
+  std::string port;
+  int fd = openPty (port), keep = openRaw (port);
+  long first = 1000000, second = 1000000;
+
+  Master mb (Rtu, port, "38400E1");
+  Slave & slv = mb.addSlave (1);
+  for (int opening = 0; opening < 5; opening++) {
+    const uint8_t stale[] = { 0, 0x17 };
+
+    CHECK (write (fd, stale, sizeof (stale)) == sizeof (stale));
+    const Clock::time_point start = Clock::now();
+    std::thread line ([&] {
+      uint8_t req[8];
+
+      first = std::min (first, us (readFrame (fd, req, sizeof (req)) - start));
+      writeFrame (fd, { 1, 4, 2, 0x12, 0x34 });
+      readFrame (fd, req, sizeof (req));
+      writeFrame (fd, { 1, 4, 2, 0x12, 0x34 });
+    });
+    CHECK (mb.open());
+    for (int i = 0; i < 2; i++) {
+      uint16_t value = 0;
+      const Clock::time_point t = Clock::now();
+
+      CHECK (slv.readInputRegisters (1, &value) == 1 && value == 0x1234);
+      if (i == 1) {
+        second = std::min (second, us (Clock::now() - t));
+      }
+    }
+    line.join();
+    mb.close();
+  }
+  close (keep);
+  close (fd);
+  std::cout << "first request " << first << " us after the opening, second exchange "
+            << second << " us" << std::endl;
+  CHECK (first >= 30000);
+  CHECK (second < 25000); // only the first request waits
+}
+
 int main () {
   struct { const char * settings; long min; } lines[] = {
     { "9600E1", 4010 }, // 3.5 characters of 11 bits
@@ -139,6 +184,8 @@ int main () {
     { "115200N2", 1750 }
   };
   bool ok = true;
+
+  staleBytes();
 
   for (const auto & l : lines) {
     long read = masterSilence (l.settings, false);
