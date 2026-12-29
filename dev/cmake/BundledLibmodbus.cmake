@@ -133,6 +133,11 @@ configure_file("${_lm_tmp}/src/modbus-version.h.in" "${_lm_tmp}/src/modbus-versi
 # Only write the files that change, to avoid useless rebuilds
 file(GLOB _lm_files RELATIVE "${_lm_tmp}/src" "${_lm_tmp}/src/*.c" "${_lm_tmp}/src/*.h")
 foreach(_lm_file ${_lm_files})
+  if(_lm_file MATCHES "\\.c$")
+    # Renames the functions, see this file
+    file(READ "${_lm_tmp}/src/${_lm_file}" _lm_source)
+    file(WRITE "${_lm_tmp}/src/${_lm_file}" "#include \"modbuspp-prefix.h\"\n${_lm_source}")
+  endif()
   configure_file("${_lm_tmp}/src/${_lm_file}" "${_lm_work}/src/${_lm_file}" COPYONLY)
 endforeach()
 set(LIBMODBUS_PUBLIC_HEADERS)
@@ -155,7 +160,8 @@ set_target_properties(modbus-bundled PROPERTIES
   C_EXTENSIONS ON
   C_VISIBILITY_PRESET hidden
   POSITION_INDEPENDENT_CODE ON)
-target_include_directories(modbus-bundled BEFORE PRIVATE "${_lm_work}/config" "${_lm_work}/src")
+target_include_directories(modbus-bundled BEFORE PRIVATE
+  "${_lm_work}/config" "${_lm_work}/src" "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_definitions(modbus-bundled PRIVATE MODBUS_STATIC ${_lm_definitions})
 if(WIN32)
   target_compile_definitions(modbus-bundled PRIVATE

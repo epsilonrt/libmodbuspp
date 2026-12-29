@@ -20,6 +20,7 @@
 # include <sys/socket.h>
 #endif
 
+#include "modbuspp-prefix.h"
 #include <modbuspp/message.h>
 #include "tcplayer_p.h"
 #include "config.h"
