@@ -346,8 +346,8 @@ Two consequences:
 * `libmodbuspp.so` does not export the C functions `modbus_*`. A program that
   calls them on `context()` must use the C++ methods instead, for example
   `Device::enableQuirks()` or `RtuLayer::setCustomRts()`.
-* The static library contains these functions: do not link it with another
-  libmodbus in the same program.
+* The static library contains these functions with a prefix, `modbuspp_modbus_*`: a
+  program may also use another libmodbus.
 
 ## Quickstart guide
 
@@ -364,7 +364,24 @@ so you should do the following :
     sudo apt update
     sudo apt install libmodbuspp-dev libmodbuspp-doc 
 
-This repository provides Piduino packages for `amd64`, `armhf` and `arm64` architectures.  
+This repository provides libmodbuspp packages for Debian and Raspberry Pi OS: `amd64` and `arm64` on `bookworm` and `trixie`, `armhf` on `bookworm` only (all Raspberry Pi models, including Pi 1 and Zero, since version 1.4.1).  
+
+### Installation on macOS
+
+Each release provides `libmodbuspp_X.Y.Z_macos_universal.pkg`, for Intel and Apple
+Silicon Macs, macOS 11 or later. It installs in `/usr/local` the shared and static
+libraries, the headers and the files for CMake and pkg-config. Nothing else is needed.
+
+This package is neither signed nor notarized by Apple: macOS blocks it when it is
+opened from the Finder. Allow it in System Settings > Privacy & Security, or install it
+from a terminal:
+
+    sudo installer -pkg libmodbuspp_X.Y.Z_macos_universal.pkg -target /
+
+macOS cannot remove a package. To uninstall it:
+
+    pkgutil --only-files --files fr.epsilonrt.libmodbuspp | sed 's|^|/|' | tr '\n' '\0' | sudo xargs -0 rm
+    sudo pkgutil --forget fr.epsilonrt.libmodbuspp
 
 ### Build from sources
 

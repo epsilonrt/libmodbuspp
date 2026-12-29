@@ -1,0 +1,28 @@
+#!/bin/bash
+# Build the macOS packages in build/, for Intel and Apple Silicon: build-macos-package
+set -euo pipefail
+# First macOS for Apple Silicon
+export MACOSX_DEPLOYMENT_TARGET=11.0
+root=$(mktemp -d); trap 'rm -rf "$root"' EXIT
+# mktemp gives 700, which the packages would apply to /
+chmod 755 "$root"
+
+# The full path in the library: a program needs no rpath to find it
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMODBUSPP_WITH_STATIC=ON \
+  "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET \
+  -DCMAKE_INSTALL_PREFIX=/usr/local -DCMAKE_INSTALL_NAME_DIR=/usr/local/lib
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure --parallel 4
+.github/scripts/check-prefix build/lib/libmodbuspp.a
+
+DESTDIR=$root cmake --install build
+# Used by the library, its license must come with the binaries
+cp 3rdparty/json/LICENSE.MIT "$root/usr/local/share/modbuspp/LICENSE.nlohmann-json"
+
+version=$(awk -F'"' '/set\(PACKAGE_VERSION / { print $2; exit }' build/modbuspp-config-version.cmake)
+name=libmodbuspp_${version}_macos_universal
+rm -f build/libmodbuspp_*_macos_*
+pkgbuild --root "$root" --identifier fr.epsilonrt.libmodbuspp --version "$version" \
+  --install-location / "build/$name.pkg"
+tar -czf "build/$name.tar.gz" -C "$root" .

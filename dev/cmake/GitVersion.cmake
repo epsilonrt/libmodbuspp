@@ -39,12 +39,19 @@ function(GetGitVersion _prefix)
     file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" str LIMIT_COUNT 1)
     set (ret 0)
   elseif(GIT_FOUND)
-    execute_process(COMMAND ${GIT_EXECUTABLE} describe 
+    # Only the repository of the sources: CMake may be run from elsewhere, and a copy
+    # without git history must not take the version of the repository around it
+    get_filename_component(parent "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${parent}"
+        ${GIT_EXECUTABLE} describe
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
       RESULT_VARIABLE ret OUTPUT_VARIABLE str OUTPUT_STRIP_TRAILING_WHITESPACE 
       ERROR_QUIET)
   endif()
   
   if(NOT ret EQUAL 0)
+    message(WARNING "Unable to find the version with 'git describe': 1.0-0 is used. "
+      "It needs git and the tags of the repository, or a source archive of a release.")
     set(str v1.0-0)
     set(ret 0)
   endif()

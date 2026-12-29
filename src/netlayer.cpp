@@ -14,6 +14,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with the libmodbuspp Library; if not, see <http://www.gnu.org/licenses/>.
  */
+#include "modbuspp-prefix.h"
 #include "netlayer_p.h"
 #include "config.h"
 

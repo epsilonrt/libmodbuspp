@@ -103,6 +103,19 @@ static void ours (Line & line, uint8_t id, uint8_t value, const Bytes & before =
   CHECK (line.receive (expected.size(), 1000) == expected);
 }
 
+// The same when the port has just come back: the requests sent before the server
+// opens it again are discarded, a master must repeat them
+static void oursAgain (Line & line, uint8_t id, uint8_t value) {
+  const Bytes expected = frame ({ id, 3, 2, 0, value });
+  Bytes answer;
+
+  for (int i = 0; i < 10 && answer.empty(); i++) {
+    line.send (frame ({ id, 3, 0, 1, 0, 1 }));
+    answer = line.receive (expected.size(), 1000);
+  }
+  CHECK (answer == expected);
+}
+
 static void sharedLine (Line & line, uint8_t id, uint8_t value) {
   // The other slave answers, sometimes in the same block as the next request:
   // the USB adapters group the bytes received
@@ -257,7 +270,7 @@ int main () {
     CHECK (srv.isRunning());
     {
       Line line;
-      ms (1500);
+      oursAgain (line, 10, 110);
       ours (line, 10, 110);
     }
     ms (300);

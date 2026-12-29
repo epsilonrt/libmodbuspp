@@ -38,6 +38,34 @@ if(WIN32)
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 endif()
 
+# A program that also uses the original libmodbus, without our patches ----------
+if(MODBUSPP_WITH_STATIC)
+  set(original "${PROJECT_SOURCE_DIR}/3rdparty/libmodbus/src")
+  set(original_include "${CMAKE_CURRENT_BINARY_DIR}/original")
+  configure_file("${original}/modbus-version.h.in" "${original_include}/modbus-version.h" @ONLY)
+  # Object library: every function is linked, so a name in common is an error. With a
+  # static library, the linker could silently use one of them for both.
+  add_library(modbus-original OBJECT test-two-libmodbus/original.c "${original}/modbus.c"
+    "${original}/modbus-data.c" "${original}/modbus-rtu.c" "${original}/modbus-tcp.c")
+  target_include_directories(modbus-original PRIVATE
+    "${original_include}" "${PROJECT_BINARY_DIR}/libmodbus/config" "${original}")
+  target_compile_definitions(modbus-original PRIVATE ${_lm_definitions})
+  if(WIN32)
+    # DLLBUILD: without it, the headers expect the functions in a DLL
+    target_compile_definitions(modbus-original PRIVATE DLLBUILD _CRT_SECURE_NO_WARNINGS
+      _CRT_NONSTDC_NO_DEPRECATE _WINSOCK_DEPRECATED_NO_WARNINGS)
+  else()
+    target_compile_definitions(modbus-original PRIVATE _GNU_SOURCE)
+  endif()
+  add_executable(test-two-libmodbus test-two-libmodbus/main.cpp $<TARGET_OBJECTS:modbus-original>)
+  target_link_libraries(test-two-libmodbus PRIVATE modbuspp::modbuspp-static)
+  if(WIN32)
+    target_link_libraries(test-two-libmodbus PRIVATE ws2_32)
+  endif()
+  add_test(NAME test-two-libmodbus COMMAND test-two-libmodbus)
+  set_tests_properties(test-two-libmodbus PROPERTIES TIMEOUT 60)
+endif()
+
 # Tests with a slave on /dev/ttyUSB0 -------------------------------------------
 if(MODBUSPP_HARDWARE_TESTS)
   find_package(PkgConfig REQUIRED)

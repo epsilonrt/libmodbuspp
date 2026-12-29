@@ -66,6 +66,10 @@ jobs:
     - name: Test
       run: ctest --test-dir build -C Release --output-on-failure
 
+    - name: Check the names of the included libmodbus
+      if: runner.os != 'Windows'
+      run: .github/scripts/check-prefix build/lib/libmodbuspp.a
+
     - name: Install
       run: cmake --install build --config Release --prefix install
 

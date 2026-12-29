@@ -1,0 +1,23 @@
+#!/bin/bash
+# Check that every function of the libmodbus included in the static library has our
+# prefix: check-prefix libmodbuspp.a
+# Without it, a program that also uses another libmodbus could mix the two.
+set -euo pipefail
+lib=$1
+# macOS adds an underscore to the names of C
+strip='s/^//'; [ "$(uname)" != Darwin ] || strip='s/^_//'
+symbols=$(nm -g "$lib" 2>/dev/null)
+
+# Symbols defined by the C files of libmodbus: modbus*.c.o
+defined=$(awk '/:$/ { ours = /modbus[-a-z]*\.c\.o\)?:$/ } ours && NF == 3 { print $3 }' <<<"$symbols" | sed "$strip" | sort -u)
+[ -n "$defined" ] || { echo "Error: no function of libmodbus in $lib" >&2; exit 1; }
+# Symbols used by our sources
+used=$(awk 'NF == 2 && $1 == "U" { print $2 }' <<<"$symbols" | sed "$strip" | sort -u | grep -E '^_?modbus_' || true)
+
+missing=$( { grep -v '^modbuspp_' <<<"$defined" || true; echo "$used"; } | sed '/^$/d' | sort -u)
+if [ -n "$missing" ]; then
+  echo "Error: names without prefix. Add these lines to src/modbuspp-prefix.h, included first by all the sources:" >&2
+  sed 's/.*/#define & modbuspp_&/' <<<"$missing" >&2
+  exit 1
+fi
+echo "$(wc -l <<<"$defined" | tr -d ' ') symbols of libmodbus, all with the prefix"
