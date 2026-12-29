@@ -364,7 +364,7 @@ so you should do the following :
     sudo apt update
     sudo apt install libmodbuspp-dev libmodbuspp-doc 
 
-This repository provides Piduino packages for `amd64`, `armhf` and `arm64` architectures.  
+This repository provides libmodbuspp packages for Debian and Raspberry Pi OS: `amd64` and `arm64` on `bookworm` and `trixie`, `armhf` on `bookworm` only (all Raspberry Pi models, including Pi 1 and Zero, since version 1.4.1).  
 
 ### Build from sources
 
