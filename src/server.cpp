@@ -203,6 +203,13 @@ namespace Modbus {
     // socket used by another thread only does it on Linux
     d->stopping = true;
 
+    if (d->receiveTask.valid()) {
+
+      // poll() was used: the sockets must not be closed under the receiving thread
+      d->receiveTask.wait();
+      d->receiveTask = std::future<int>();
+    }
+
     if (isRunning()) {
 
       // Set the value in promise
@@ -234,6 +241,31 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
+  void Server::setMaxClients (int max) {
+    PIMP_D (Server);
+
+    if (isOpen()) {
+
+      throw std::logic_error ("Unable to set the maximum number of clients when open !");
+    }
+    if (max < 1 || max > Private::MaxClientsLimit) {
+      std::ostringstream oss;
+
+      oss << "The maximum number of clients must be between 1 and "
+          << static_cast<int> (Private::MaxClientsLimit) << ", not " << max;
+      throw std::invalid_argument (oss.str());
+    }
+    d->maxClients = max;
+  }
+
+  // ---------------------------------------------------------------------------
+  int Server::maxClients() const {
+    PIMP_D (const Server);
+
+    return d->maxClients;
+  }
+
+  // ---------------------------------------------------------------------------
   void Server::setMessageCallback (Message::Callback cb) {
     PIMP_D (Server);
 
@@ -249,7 +281,8 @@ namespace Modbus {
 
   // ---------------------------------------------------------------------------
   Server::Private::Private (Server * q) :
-    Device::Private (q), sock (-1), stopping (false), lost (false), req (0),
+    Device::Private (q), sock (-1), connected (0), next (0), maxClients (8), clientLost (false),
+    stopping (false), lost (false), req (0),
     messageCB (0) {}
 
   // ---------------------------------------------------------------------------
@@ -303,7 +336,7 @@ namespace Modbus {
     switch (backend->net()) {
 
       case Tcp:
-        sock = modbus_tcp_pi_listen (ctx(), 1);
+        sock = modbus_tcp_pi_listen (ctx(), maxClients);
         isOk = (sock != -1);
         break;
 
@@ -330,6 +363,10 @@ namespace Modbus {
 
     if (backend->net() == Tcp) {
 
+      while (!clients.empty()) {
+
+        dropClient (clients.size() - 1);
+      }
       if (sock != -1) {
 
 #ifdef _WIN32
@@ -344,21 +381,31 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
+  // virtual
+  bool Server::Private::isConnected() const {
+
+    // The receiving thread changes the socket of the context for each client
+    return backend->net() == Tcp ? connected > 0 : Device::Private::isConnected();
+  }
+
+  // ---------------------------------------------------------------------------
   int Server::Private::task (int rc) {
     PIMP_Q (Server);
 
-    if (rc == -1 && isLinkError (backend->net(), errno)) {
+    if (rc == -1 && clientLost) {
 
+      // Only this client has left, the server still listens to the others.
+      // Without recovery-link, the program is told by poll().
+      clientLost = false;
       if (q->recoveryLink()) {
 
-        if (backend->net() == Tcp && isConnected()) {
+        errno = 0;
+        rc = 0;
+      }
+    }
+    else if (rc == -1 && isLinkError (backend->net(), errno)) {
 
-          // Only the client has left: keep listening, another one may already
-          // be waiting for its connection to be accepted
-          Device::Private::close();
-          errno = 0;
-          return 0;
-        }
+      if (q->recoveryLink()) {
 
         // If it fails, receive() waits before the next attempt
         close();
@@ -503,7 +550,7 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
-  // Waits for data, or a connection, on fd until the server stops.
+  // Waits for data on the serial port fd until the server stops.
   // Without limit if timeout_ms is 0.
   // returns 1 if fd is readable, 0 if the server is stopping, -1 on error
   int Server::Private::waitReadable (int fd, long timeout_ms) {
@@ -558,6 +605,151 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
+  // Waits for a request from a TCP client until the server stops, and accepts the
+  // new clients. The clients are served in turn, one request at a time.
+  // returns 1 if the context is ready to receive the request of clients[next - 1],
+  // 0 if the server is stopping, -1 on error (of a client if clientLost is set)
+  int Server::Private::waitClient () {
+    uint32_t sec = 0, usec = 0;
+
+    modbus_get_indication_timeout (ctx(), &sec, &usec);
+    const std::chrono::milliseconds idle (sec * 1000L + (usec + 999) / 1000);
+
+    while (!stopping) {
+      fd_set rset;
+      struct timeval tv;
+      int highest = sock;
+
+      FD_ZERO (&rset);
+      FD_SET (sock, &rset);
+      for (const auto & c : clients) {
+
+        FD_SET (c.sock, &rset);
+        if (c.sock > highest) {
+
+          highest = c.sock;
+        }
+      }
+      tv.tv_sec = 0;
+      tv.tv_usec = 50000;
+
+      int rc = ::select (highest + 1, &rset, NULL, NULL, &tv);
+      if (rc < 0) {
+
+#ifdef _WIN32
+        errno = EBADF;
+#else
+        if (errno == EINTR) {
+
+          continue;
+        }
+#endif
+        return -1;
+      }
+
+      std::vector<bool> waiting;
+      for (const auto & c : clients) {
+
+        waiting.push_back (rc > 0 && FD_ISSET (c.sock, &rset));
+      }
+
+      if (rc > 0 && FD_ISSET (sock, &rset)) {
+
+        acceptClient (waiting);
+        continue;
+      }
+
+      const auto now = std::chrono::steady_clock::now();
+      for (size_t n = 0; n < clients.size(); n++) {
+        const size_t i = (next + n) % clients.size();
+
+        if (waiting[i]) {
+          fd_set wset;
+
+          FD_ZERO (&wset);
+          FD_SET (clients[i].sock, &wset);
+          tv.tv_sec = 0;
+          tv.tv_usec = 0;
+          if (::select (clients[i].sock + 1, NULL, &wset, NULL, &tv) == 1) {
+
+            clients[i].last = now;
+            next = i + 1;
+            modbus_set_socket (ctx(), clients[i].sock);
+            return 1;
+          }
+          // It does not read its responses: sending one more would block the
+          // server, and all the other clients
+        }
+        else if (idle.count() == 0 || now - clients[i].last < idle) {
+
+          continue;
+        }
+        dropClient (i);
+        clientLost = true;
+        errno = ETIMEDOUT;
+        return -1;
+      }
+    }
+    return 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Accepts a new client. If there are too many, it takes the place of the one
+  // that has been silent for the longest time: a client may have disappeared
+  // without closing its connection. waiting[i] is true if clients[i] has sent
+  // something that is not read yet.
+  void Server::Private::acceptClient (const std::vector<bool> & waiting) {
+    const int current = modbus_get_socket (ctx());
+    const int fd = modbus_tcp_pi_accept (ctx(), &sock);
+
+    if (fd < 0) {
+
+      // The client has already left, or the system lacks resources: the
+      // listening socket is still valid
+      modbus_set_socket (ctx(), current);
+      pause (50);
+      return;
+    }
+#ifdef SO_NOSIGPIPE
+    // macOS: a client that leaves must not stop the program
+    int enable = 1;
+    ::setsockopt (fd, SOL_SOCKET, SO_NOSIGPIPE, &enable, sizeof (enable));
+#endif
+
+    if (clients.size() >= static_cast<size_t> (maxClients)) {
+      size_t oldest = 0;
+
+      for (size_t i = 1; i < clients.size(); i++) {
+
+        if (waiting[i] != waiting[oldest] ? waiting[oldest] :
+            clients[i].last < clients[oldest].last) {
+
+          oldest = i;
+        }
+      }
+      dropClient (oldest);
+    }
+    clients.push_back ({ fd, std::chrono::steady_clock::now() });
+    connected = clients.size();
+    modbus_set_socket (ctx(), fd);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Closes the connection of a client
+  void Server::Private::dropClient (size_t index) {
+
+    modbus_set_socket (ctx(), clients.at (index).sock);
+    Device::Private::close();
+    clients.erase (clients.begin() + index);
+    connected = clients.size();
+    if (next > index) {
+
+      next--;
+    }
+    modbus_set_socket (ctx(), clients.empty() ? -1 : clients.back().sock);
+  }
+
+  // ---------------------------------------------------------------------------
   // static
   int Server::Private::receive (Private * d) {
     int rc;
@@ -571,19 +763,16 @@ namespace Modbus {
       errno = EBADF; // so that task() tries again
       return -1;
     }
-    if ( (d->backend->net() == Tcp) && !d->isConnected()) {
+    if (d->backend->net() == Tcp) {
 
-      rc = d->waitReadable (d->sock, 0);
+      rc = d->waitClient();
       if (rc <= 0) {
 
         return rc;
       }
-      if (modbus_tcp_pi_accept (d->ctx(), &d->sock) < 0) {
-
-        return -1;
-      }
+      errno = 0; // not always set by libmodbus on Windows
     }
-    {
+    else {
       uint32_t sec = 0, usec = 0;
 
       modbus_get_indication_timeout (d->ctx(), &sec, &usec);
@@ -599,6 +788,15 @@ namespace Modbus {
 
       d->req->setAduSize (rc);
     }
+    else if (rc < 0 && d->backend->net() == Tcp) {
+
+      // The client has left, or its next bytes would not be understood
+      int error = errno ? errno : ECONNRESET;
+
+      d->dropClient (d->next > 0 ? d->next - 1 : 0);
+      d->clientLost = true;
+      errno = error;
+    }
     return rc;
   }
 
@@ -612,9 +810,10 @@ namespace Modbus {
     while (run.wait_for (std::chrono::milliseconds (rc < 0 ? 100 : 0)) == std::future_status::timeout) {
 
       rc = d->receive (d);
-      if (rc < 0 && !isLinkError (d->backend->net(), errno)) {
+      if (rc < 0 && (d->clientLost || !isLinkError (d->backend->net(), errno))) {
 
-        rc = 0; // damaged message, the client will repeat its request
+        rc = 0; // a client has left, or will repeat its damaged request
+        d->clientLost = false;
       }
       rc = d->task (rc);
     }
@@ -631,6 +830,10 @@ namespace Modbus {
     void setConfig (Server * srv, const nlohmann::json & j) {
 
       setConfig (reinterpret_cast<Device *> (srv), j);
+      if (j.contains ("max-clients")) {
+
+        srv->setMaxClients (j["max-clients"].get<int>());
+      }
       if (j.contains ("slaves")) {
 
         auto slaves = j["slaves"];

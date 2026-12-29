@@ -45,7 +45,7 @@ namespace Modbus {
         return backend->context();
       }
       int defaultSlave (int addr) const;
-      bool isConnected () const;
+      virtual bool isConnected () const;
       void printError (const char * what = nullptr) const;
 
       Device * const q_ptr;

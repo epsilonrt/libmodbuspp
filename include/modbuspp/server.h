@@ -304,6 +304,28 @@ namespace Modbus {
        */
       Message::Callback messageCallback() const;
 
+      /**
+       * @brief Sets the maximum number of TCP clients connected at the same time
+       *
+       * The clients are served in turn, one request at a time: the next request is
+       * only read when the current one has its response. With a Router, there is
+       * therefore only one exchange at a time with the slaves, and the clients wait
+       * if a slave does not answer.
+       *
+       * When a client connects while @b max clients are already connected, it takes
+       * the place of the one that has been silent for the longest time.
+       *
+       * It has no effect with the Rtu backend.
+       *
+       * @param max from 1 to 60, 8 by default. An exception std::invalid_argument
+       * is thrown for another value, std::logic_error if the server is open.
+       */
+      void setMaxClients (int max);
+
+      /**
+       * @brief Return the maximum number of TCP clients
+       */
+      int maxClients() const;
 
     protected:
       class Private;

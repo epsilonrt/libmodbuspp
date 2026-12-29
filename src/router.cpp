@@ -213,6 +213,10 @@ namespace Modbus {
     void setConfig (Router * router, const nlohmann::json & j) {
 
       setConfig (reinterpret_cast<Device *> (router), j);
+      if (j.contains ("max-clients")) {
+
+        router->setMaxClients (j["max-clients"].get<int>());
+      }
       if (j.contains ("masters")) {
         auto masters = j["masters"];
 
