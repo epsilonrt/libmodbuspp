@@ -167,7 +167,14 @@ namespace Modbus {
 
   // ---------------------------------------------------------------------------
   int Master::receiveResponse (Message & resp) {
-    
+
+    if (isValid() && resp.net() != net()) {
+
+      // Its buffer may be too short for this network
+      errno = EINVAL;
+      return -1;
+    }
+
     int rc = receiveResponse (resp.adu());
     
     if (rc > 0) {
@@ -256,16 +263,10 @@ namespace Modbus {
     void setConfig (Master * master, const nlohmann::json & j) {
 
       setConfig (reinterpret_cast<Device *> (master), j);
-      if (j.contains ("slaves")) {
+      forEach (j, "slaves", [master] (const nlohmann::json & config) {
 
-        auto slaves = j["slaves"];
-        for (const auto & config : slaves) {
-
-          auto id = config["id"].get<int>();
-          Slave & slv = master->addSlave (id);
-          setConfig (&slv, config);
-        }
-      }
+        setConfig (& master->addSlave (get<int> (config, "id")), config);
+      });
     }
   }
 

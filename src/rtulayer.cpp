@@ -199,7 +199,7 @@ namespace Modbus {
   // ---------------------------------------------------------------------------
   bool RtuLayer::prepareToSend (Message & msg) {
 
-    if (msg.net() == Rtu && msg.size() >= 1) {
+    if (msg.net() == Rtu && msg.size() >= 1 && msg.aduSize() + 2 <= msg.maxAduLength()) {
       size_t aduSize = msg.aduSize();
       uint8_t * adu = msg.adu();
 
@@ -215,7 +215,8 @@ namespace Modbus {
   // ---------------------------------------------------------------------------
   bool RtuLayer::checkMessage (const Message & msg) {
 
-    return crc16 (msg.adu(), msg.aduSize() - 2) == msg.crc ();
+    return msg.net() == Rtu && msg.aduSize() >= 4 &&
+           crc16 (msg.adu(), msg.aduSize() - 2) == msg.crc ();
   }
 
   // ---------------------------------------------------------------------------

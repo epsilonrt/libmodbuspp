@@ -478,20 +478,32 @@ namespace Modbus {
     std::ifstream ifs (jsonfile);
 
     if (ifs.is_open()) {
-      json j, config;
+      json j;
 
-      ifs >> j;
-      // std::cout << "file > " << j << std::endl; // debug
-      if (! key.empty() && j.contains (key)) {
+      try {
 
-        config = j[key];
+        ifs >> j;
+        if (! key.empty() && j.contains (key)) {
+
+          setConfig (j.at (key));
+        }
+        else if (key.empty() || j.contains ("mode")) {
+
+          setConfig (j); // this file only describes one object
+        }
+        else {
+
+          throw std::invalid_argument ("\"" + key + "\" is missing");
+        }
       }
-      else {
+      catch (const json::exception & e) {
 
-        config = j;
+        throw std::invalid_argument (jsonfile + ": " + e.what());
       }
-      // std::cout << "config > " << config << std::endl; // debug
-      setConfig (config);
+      catch (const std::invalid_argument & e) {
+
+        throw std::invalid_argument (jsonfile + ": " + e.what());
+      }
       if (debug) {
         std::ostringstream oss;
         std::cout << "----=== [" << jsonfile << "] ===----" << std::endl;
@@ -597,49 +609,64 @@ namespace Modbus {
   namespace Json {
 
     // -------------------------------------------------------------------------
+    static bool getTimeout (const nlohmann::json & j, const char * key, double & ms) {
+
+      if (get (j, key, ms)) {
+
+        if (ms < 0) {
+
+          throw std::invalid_argument ("\"" + std::string (key) + "\" cannot be negative");
+        }
+        return true;
+      }
+      return false;
+    }
+
+    // -------------------------------------------------------------------------
     void setConfig (Device * dev, const nlohmann::json & config) {
-      auto connection =  config["connection"].get<std::string>();
-      auto settings =  config["settings"].get<std::string>();
-      auto net = config["mode"].get<Net>();
+      const auto connection = get<std::string> (config, "connection");
+      const auto settings = get<std::string> (config, "settings");
+      const auto net = get<Net> (config, "mode");
 
       if (dev->setBackend (net, connection, settings)) {
+        bool b;
+        double ms;
 
-        if (config.contains ("recovery-link")) {
+        if (get (config, "recovery-link", b)) {
 
-          auto b = config["recovery-link"].get<bool>();
           dev->setRecoveryLink (b);
         }
-        if (config.contains ("debug")) {
+        if (get (config, "debug", b)) {
 
-          auto b = config["debug"].get<bool>();
           dev->setDebug (b);
         }
-        if (config.contains ("response-timeout")) {
+        if (getTimeout (config, "response-timeout", ms)) {
 
-          auto d = config["response-timeout"].get<double>();
-          d /= 1000;
-          dev->setResponseTimeout (d);
+          dev->setResponseTimeout (ms / 1000);
         }
-        if (config.contains ("byte-timeout")) {
+        if (getTimeout (config, "byte-timeout", ms)) {
 
-          auto d = config["byte-timeout"].get<double>();
-          d /= 1000;
-          dev->setByteTimeout (d);
+          dev->setByteTimeout (ms / 1000);
         }
-        if (config.contains ("rtu") && net == Rtu) {
-          auto rtu = config["rtu"];
 
-          if (rtu.contains ("mode")) {
-            auto m = rtu["mode"].get<SerialMode>();
-            dev->rtu().setSerialMode (m);
+        const auto rtu = config.find ("rtu");
+        if (rtu != config.end() && net == Rtu) {
+          SerialMode mode;
+          SerialRts rts;
+          int delay;
+
+          if (get (*rtu, "mode", mode)) {
+
+            // No effect on the port, which is not open yet: only open() creates it
+            dev->rtu().setSerialMode (mode);
           }
-          if (rtu.contains ("rts")) {
-            auto r = rtu["rts"].get<SerialRts>();
-            dev->rtu().setRts (r);
+          if (get (*rtu, "rts", rts)) {
+
+            dev->rtu().setRts (rts);
           }
-          if (rtu.contains ("rts-delay")) {
-            auto r = rtu["rts-delay"].get<int>();
-            dev->rtu().setRtsDelay (r);
+          if (get (*rtu, "rts-delay", delay)) {
+
+            dev->rtu().setRtsDelay (delay); // microseconds
           }
         }
       }

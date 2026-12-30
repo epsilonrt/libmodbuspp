@@ -35,8 +35,11 @@ namespace Modbus {
       SlaveReport() : m_endian (e), m_size (0) {}
       
       SlaveReport (int len, const uint8_t * reply) : SlaveReport() {
-        memcpy(m_data, reply, len);
-        m_size = len;
+        if (len > 0) {
+
+          m_size = len < static_cast<int> (sizeof (m_data)) ? len : sizeof (m_data);
+          std::memcpy (m_data, reply, m_size);
+        }
       }
 
       /**
@@ -88,11 +91,12 @@ namespace Modbus {
        */
       std::string data() const {
         std::string d;
-        uint16_t len = m_size - (sizeof (T) + 1);
 
-        if (len > 0) {
+        // Some slaves only return their identifier, without status
+        if (m_size > sizeof (T) + 1) {
 
-          d.assign (reinterpret_cast<const char *> (&m_data[sizeof (T) + 1]), len);
+          d.assign (reinterpret_cast<const char *> (&m_data[sizeof (T) + 1]),
+                    m_size - (sizeof (T) + 1));
         }
         return d;
       }

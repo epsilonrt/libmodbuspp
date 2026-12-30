@@ -131,10 +131,10 @@ namespace Modbus {
     uint8_t b, bit = index % 8;
 
     index /= 8;
-    b = byte (index);
+    b = byte (2 + index);
     b &= ~ (1 << bit);
     b |= (value ? 1 : 0) << bit;
-    setByte (index, b);
+    setByte (2 + index, b);
   }
 
   // ---------------------------------------------------------------------------
@@ -179,7 +179,7 @@ namespace Modbus {
     uint8_t bit = index % 8;
 
     index /= 8;
-    return (byte (index) & (1 << bit)) != 0;
+    return (byte (2 + index) & (1 << bit)) != 0;
   }
 
   // ---------------------------------------------------------------------------
