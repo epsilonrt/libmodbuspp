@@ -22,8 +22,8 @@ set(tests test-api test-byte-order test-data test-json test-serial-settings test
   test-tcp-clients test-server-safety test-router)
 if(UNIX)
   # They need pseudo-terminals
-  list(APPEND tests test-rtu-multi-slaves test-rtu-silence test-rtu-shared-line test-rtu-recovery
-    test-rtu-broadcast test-rtu-late-response)
+  list(APPEND tests test-rtu-silence test-rtu-shared-line test-rtu-recovery test-rtu-broadcast
+    test-rtu-late-response)
 endif()
 
 foreach(test ${tests})
@@ -71,7 +71,7 @@ endif()
 
 # RTU master and server at both ends of a serial line --------------------------
 # Pseudo-terminals, or the two ports of MODBUSPP_TEST_PORTS: see serial-line.h
-set(line_tests unit-test-device unit-test-server)
+set(line_tests unit-test-device unit-test-server test-rtu-multi-slaves)
 foreach(test ${line_tests})
   add_executable(${test} ${test}/main.cpp)
   target_link_libraries(${test} PRIVATE modbuspp::modbuspp)
@@ -104,6 +104,6 @@ endforeach()
 set_tests_properties(${line_tests} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77
   RESOURCE_LOCK serial-line)
 if(WIN32)
-  set_target_properties(unit-test-device unit-test-server test-examples PROPERTIES
+  set_target_properties(unit-test-device unit-test-server test-rtu-multi-slaves test-examples PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 endif()
