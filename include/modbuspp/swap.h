@@ -23,6 +23,13 @@
 #include <algorithm>  // std::swap until C++11
 #include <utility>    // std::swap since C++11
 
+// Do not use __BYTE_ORDER: it is only defined by the C library of Linux
+#if (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__) || defined(__BIG_ENDIAN__)
+#define MODBUSPP_BIG_ENDIAN 1
+#else
+#define MODBUSPP_BIG_ENDIAN 0
+#endif
+
 /*
  * reverse the order of the bytes
  */
@@ -74,7 +81,7 @@ T swapBytesInWords (T input) { // swap bytes in each words
  */
 template <typename T>
 T hton (T input) {
-#if __BYTE_ORDER == __LITTLE_ENDIAN
+#if ! MODBUSPP_BIG_ENDIAN
   return swapBytes (input);
 #else
   return input;
@@ -86,7 +93,7 @@ T hton (T input) {
  */
 template <typename T>
 T ntoh (T input) {
-#if __BYTE_ORDER == __LITTLE_ENDIAN
+#if ! MODBUSPP_BIG_ENDIAN
   return swapBytes (input);
 #else
   return input;
