@@ -16,7 +16,10 @@
  */
 #include "modbuspp-prefix.h"
 #include "bufferedslave_p.h"
+#include "bits_p.h"
 #include "config.h"
+#include <algorithm>
+#include <memory>
 
 namespace Modbus {
 
@@ -125,9 +128,11 @@ namespace Modbus {
               return 0;
             }
             offset = start - d->map->start_bits;
-            bool * dest = reinterpret_cast <bool *> (&d->map->tab_bits[offset]);
+            std::unique_ptr<bool[]> dest (new bool[nb]);
+            const int rc = Slave::readCoils (start + (pduAddressing() ? 0 : 1), dest.get(), nb);
 
-            return Slave::readCoils (start + (pduAddressing() ? 0 : 1), dest, nb);
+            boolsToBits (&d->map->tab_bits[offset], dest.get(), rc);
+            return rc;
           }
           break;
 
@@ -137,9 +142,11 @@ namespace Modbus {
               return 0;
             }
             offset = start - d->map->start_input_bits;
-            bool * dest = reinterpret_cast <bool *> (&d->map->tab_input_bits[offset]);
+            std::unique_ptr<bool[]> dest (new bool[nb]);
+            const int rc = Slave::readDiscreteInputs (start + (pduAddressing() ? 0 : 1), dest.get(), nb);
 
-            return Slave::readDiscreteInputs (start + (pduAddressing() ? 0 : 1), dest, nb);
+            boolsToBits (&d->map->tab_input_bits[offset], dest.get(), rc);
+            return rc;
           }
           break;
 
@@ -226,9 +233,10 @@ namespace Modbus {
               return 0;
             }
             offset = start - d->map->start_bits;
-            bool * src = reinterpret_cast <bool *> (&d->map->tab_bits[offset]);
+            std::unique_ptr<bool[]> src (new bool[nb]);
 
-            return Slave::writeCoils (start + (pduAddressing() ? 0 : 1), src, nb);
+            bitsToBools (src.get(), &d->map->tab_bits[offset], nb);
+            return Slave::writeCoils (start + (pduAddressing() ? 0 : 1), src.get(), nb);
           }
           break;
 
@@ -285,13 +293,14 @@ namespace Modbus {
       nb = std::min (nb, (d->map->nb_bits - offset));
 
       if (isOpen()) {
-        int rc = Slave::readCoils (addr, (bool *) src, nb);
+        int rc = Slave::readCoils (addr, dest, nb);
         if (rc < 0) {
 
           return rc;
         }
+        boolsToBits (src, dest, nb);
       }
-      memcpy (dest, src, nb * sizeof (dest[0]));
+      bitsToBools (dest, src, nb);
       return nb;
     }
     errno = EINVAL;
@@ -313,13 +322,14 @@ namespace Modbus {
       nb = std::min (nb, (d->map->nb_input_bits - offset));
 
       if (isOpen()) {
-        int rc = Slave::readDiscreteInputs (addr, (bool *) src, nb);
+        int rc = Slave::readDiscreteInputs (addr, dest, nb);
         if (rc < 0) {
 
           return rc;
         }
+        boolsToBits (src, dest, nb);
       }
-      memcpy (dest, src, nb * sizeof (dest[0]));
+      bitsToBools (dest, src, nb);
       return nb;
 
     }
@@ -398,16 +408,16 @@ namespace Modbus {
 
       nb = std::min (nb, (d->map->nb_bits - offset));
 
-      memcpy (dest, src, nb * sizeof (dest[0]));
+      boolsToBits (dest, src, nb);
       if (isOpen()) {
 
         if (nb == 1) {
 
-          return Slave::writeCoil (addr, dest[0] != 0);
+          return Slave::writeCoil (addr, src[0]);
         }
         else {
 
-          return  Slave::writeCoils (addr, (bool *) dest, nb);
+          return  Slave::writeCoils (addr, src, nb);
         }
       }
 
@@ -534,7 +544,7 @@ namespace Modbus {
       uint8_t * dest = &d->map->tab_input_bits[offset];
 
       nb = std::min (nb, (d->map->nb_input_bits - offset));
-      memcpy (dest, src, nb * sizeof (dest[0]));
+      boolsToBits (dest, src, nb);
       return nb;
     }
     errno = EINVAL;
@@ -670,9 +680,11 @@ namespace Modbus {
     int nb = map->nb_input_bits;
     if (q->isOpen() && nb > 0) {
       int addr = q->dataAddress (map->start_input_bits);
-      uint8_t * dest = map->tab_input_bits;
+      std::unique_ptr<bool[]> dest (new bool[nb]);
+      const int rc = q->readDiscreteInputs (addr, dest.get(), nb);
 
-      return  q->readDiscreteInputs (addr, (bool *) dest, nb);
+      boolsToBits (map->tab_input_bits, dest.get(), rc);
+      return rc;
     }
     return 0;
   }
@@ -684,9 +696,11 @@ namespace Modbus {
     int nb = map->nb_bits;
     if (q->isOpen() && nb > 0) {
       int addr = q->dataAddress (map->start_bits);
-      uint8_t * dest = map->tab_bits;
+      std::unique_ptr<bool[]> dest (new bool[nb]);
+      const int rc = q->readCoils (addr, dest.get(), nb);
 
-      return  q->readCoils (addr, (bool *) dest, nb);
+      boolsToBits (map->tab_bits, dest.get(), rc);
+      return rc;
     }
     return 0;
   }
@@ -734,7 +748,10 @@ namespace Modbus {
       }
       else {
 
-        return  q->writeCoils (addr, (bool *) src, nb);
+        std::unique_ptr<bool[]> values (new bool[nb]);
+
+        bitsToBools (values.get(), src, nb);
+        return  q->writeCoils (addr, values.get(), nb);
       }
     }
     return 0;
@@ -899,10 +916,11 @@ namespace Modbus {
         getBitValues (bits, nmemb, *it);
         if (! bits.empty()) {
           const int nb = static_cast<int> (bits.size());
-          const bool * src = reinterpret_cast<const bool *> (bits.data());
+          std::unique_ptr<bool[]> src (new bool[nb]);
 
-          if ( (table == Coil ? s->writeCoils (addr, src, nb) :
-                s->writeDiscreteInputs (addr, src, nb)) != nb) {
+          bitsToBools (src.get(), bits.data(), nb);
+          if ( (table == Coil ? s->writeCoils (addr, src.get(), nb) :
+                s->writeDiscreteInputs (addr, src.get(), nb)) != nb) {
 
             throw std::invalid_argument ("the block is too small for its \"values\"");
           }

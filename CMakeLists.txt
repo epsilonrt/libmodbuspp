@@ -103,13 +103,6 @@ set(MODBUSPP_VERSION
 configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/version.h.in
                 ${CMAKE_CURRENT_BINARY_DIR}/version.h @ONLY)
 
-include(CheckTypeSize)
-check_type_size(bool SIZEOF_BOOL BUILTIN_TYPES_ONLY LANGUAGE CXX)
-message(STATUS "  size of bool is ${SIZEOF_BOOL}")
-if (NOT ${SIZEOF_BOOL} EQUAL 1)
-  message(FATAL_ERROR "bool must have a size of 1 byte !")
-endif()
-
 include(CheckSymbolExists)
 check_symbol_exists(TIOCSRS485 sys/ioctl.h MODBUSPP_HAVE_TIOCRS485)
 check_symbol_exists(TIOCM_RTS sys/ioctl.h MODBUSPP_HAVE_TIOCM_RTS)
