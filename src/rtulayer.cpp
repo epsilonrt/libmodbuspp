@@ -93,10 +93,11 @@ namespace Modbus {
     };
 
     // -------------------------------------------------------------------------
-    // [baud][parity][stop], each part has a default value, any other text is
+    // [baud][parity][stop]. The default values are those of the Modbus over
+    // serial line specification V1.02 (3.2 and 5): 19200E1. Any other text is
     // refused: a wrong setting must not be silently replaced by another one.
     static Settings parse (const std::string & settings) {
-      Settings s = { 19200, 'N', 2 };
+      Settings s = { 19200, 'E', 1 };
       const size_t digits = std::min (settings.find_first_not_of ("0123456789"),
                                       settings.size());
       size_t i = digits;
@@ -322,7 +323,6 @@ namespace Modbus {
                           RtuLayer::parity (settings), 8,
                           RtuLayer::stop (settings));
     if (! ctx) {
-
       throw std::invalid_argument (
         "Unable to create RTU Modbus Backend("
         + port + "," + settings + ")\n" + lastError());

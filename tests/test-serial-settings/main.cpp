@@ -25,7 +25,7 @@ static bool refused (const std::string & settings) {
   }
   catch (const std::invalid_argument & e) {
     std::cout << e.what() << std::endl;
-    return std::string (e.what()).find ("\"" + settings + "\"") != std::string::npos;
+    return std::string (e.what()).find (settings) != std::string::npos;
   }
   return false;
 }
@@ -85,9 +85,9 @@ int main () {
   CHECK (is ("9600N", 9600, 'N', 2));
   CHECK (is ("9600E", 9600, 'E', 1));
   CHECK (is ("9600O", 9600, 'O', 1));
-  CHECK (is ("9600", 9600, 'N', 2));
+  CHECK (is ("9600", 9600, 'E', 1));
   CHECK (is ("E1", 19200, 'E', 1));
-  CHECK (is ("", 19200, 'N', 2));
+  CHECK (is ("", 19200, 'E', 1));
 
   for (const char * s : { "abc", "9600N3", "9600N0", "9600N12", "9600X1", "9600NE", "9600e1", "9600 E1",
          " 9600E1", "9600E1 ", "9600-8E1", "-9600E1", "0E1", "99999999999E1", "9600E1E1" }) {

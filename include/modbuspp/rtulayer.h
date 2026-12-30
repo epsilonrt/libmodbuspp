@@ -205,14 +205,15 @@ namespace Modbus {
        * @return the baudrate found. If there is none, returns the default
        * value, ie 19200.
        * @throw std::invalid_argument if the settings are not valid, e.g. "abc" or
-       * "9600N3".
+       * "9600N3". If the serial port cannot use the baudrate, Device::open()
+       * fails, with errno equal to EINVAL.
        */
       static int baud (const std::string & settings);
 
       /**
        * @brief Extracts the parity from a settings string.
        * @return the parity found. If there is none, returns the default
-       * value, ie N.
+       * value, ie E, as the Modbus specification requires.
        * @throw std::invalid_argument if the settings are not valid.
        * @sa baud(const std::string &)
        */

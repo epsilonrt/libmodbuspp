@@ -56,7 +56,7 @@ Les champs `mode`, `connection`, `settings` sont obligatoires:
   - `rtu`: pour une liaison série Modbus RTU.  
   - `tcp`: pour une liaison TCP/IP Modbus TCP.
 - `connection`: Chemin de la connexion série, adresse IP (v4 ou v6) ou nom d'hôte pour TCP.  Pour un serveur TCP, on peut utiliser `*` pour écouter sur toutes les interfaces. Pour une connexion série, c'est généralement un chemin comme `/dev/ttyS1` ou `/dev/ttyUSB0`, `COM1`, etc.  
-- `settings`: Paramètres de la connexion série, par exemple `38400E1` pour 38400 bauds, 8 bits de données, parité paire, 1 bit d'arrêt. `O1` correspond à la parité impaire, et `N2` à l'absence de parité avec 2 bits d'arrêt, comme l'exige la norme. `N1`, `E2` et `O2` sont utilisés s'ils sont écrits, pour les appareils qui en ont besoin, mais ne suivent pas la norme. Toute autre valeur est refusée. Numéro de port, sous forme de chaîne, pour TCP.  
+- `settings`: Paramètres de la connexion série, par exemple `38400E1` pour 38400 bauds, 8 bits de données, parité paire, 1 bit d'arrêt. `O1` correspond à la parité impaire, et `N2` à l'absence de parité avec 2 bits d'arrêt, comme l'exige la norme. `N1`, `E2` et `O2` sont utilisés s'ils sont écrits, pour les appareils qui en ont besoin, mais ne suivent pas la norme. Toute autre valeur est refusée, et le port ne s'ouvre pas s'il ne peut pas utiliser la vitesse. Ce qui n'est pas écrit prend la valeur par défaut de la norme : `19200E1`, et `N` seul signifie `N2`. Numéro de port, sous forme de chaîne, pour TCP.  
 
 La fonction liée à ces 3 champs est `Device::setBackend()`
 
