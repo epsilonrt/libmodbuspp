@@ -18,7 +18,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 # Tests without any hardware ---------------------------------------------------
-set(tests test-api test-tcp-loopback test-tcp-clients test-router)
+set(tests test-api test-byte-order test-tcp-loopback test-tcp-clients test-router)
 if(UNIX)
   # They need pseudo-terminals
   list(APPEND tests test-rtu-multi-slaves test-rtu-silence test-rtu-shared-line test-rtu-recovery)
