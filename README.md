@@ -5,11 +5,11 @@ _Much more than a C++ wrapper for the libmodbus library_
 ## Abstract
 
 The libmodbuspp library provides a C++ overlay to [libmodbus](https://libmodbus.org/), 
-a wrapper, having no other dependency than libmodbus and libstdc++. 
+a wrapper, which includes its own copy of libmodbus. 
 libmodbuspp is a free software library to send/receive data according to the MODBUS protocol. 
 This library supports RTU (serial) and TCP (Ethernet) communications.
-libmodbussp allows you to implement MODBUS servers and clients.
-libmodbussp will be used in version 2 of the utility [mbpoll](https://github.com/epsilonrt/mbpoll).
+libmodbuspp allows you to implement MODBUS servers and clients.
+libmodbuspp will be used in version 2 of the utility [mbpoll](https://github.com/epsilonrt/mbpoll).
 Like libmodbus, libmodbuspp is cross-platform and can be compiled on
 Gnu/Linux and other Unix, Windows™ and macOS™.
 
@@ -20,7 +20,7 @@ That is, Modbus::Master can read or write data to slaves.
 To do this, Modbus::Master is associated with the 
 [Modbus::Slave](https://epsilonrt.github.io/libmodbuspp/classModbus_1_1Slave.html) 
 class which allows to perform the read and write operations, 
-here are an example of use:
+here is an example of use:
 
 ```cpp
 uint16_t values[2]; // array to store the values of the input registers
@@ -52,13 +52,13 @@ Here is an example of use:
 ```cpp
 // ModBus Data
 bool daylight;// daylight saving time, true = summer time
-Data<int32_t> gmtoff; // GMT offset, +/- minutes
+Data<int32_t> gmtoff; // GMT offset, +/- seconds
 uint16_t mb_time[8]; // date and time
 Server srv (Tcp, "127.0.0.1", "1502"); // new Modbus Server on TCP/IP
 BufferedSlave & slv = srv.addSlave (10); // Adding a new slave to the server
 // defines the data blocks of our slave slv
 slv.setBlock (InputRegister, 8); // date and time
-slv.setBlock (HoldingRegister, 2); // GMT offset, +/- minutes
+slv.setBlock (HoldingRegister, 2); // GMT offset, +/- seconds
 slv.setBlock (Coil, 1); // daylight saving time, ON = summer time
 //...
 slv.writeCoil (1, daylight);
@@ -68,7 +68,7 @@ if (srv.open ()) { // open a connection
     now = time (nullptr);
     if (now > before) {
       before = now;
-      // update daylight saving time from holding register
+      // update daylight saving time from coil
       slv.readCoil (1, daylight);
       // update GMT offset from holding register
       slv.readRegister (1, gmtoff);
@@ -93,7 +93,7 @@ if (srv.open ()) { // open a connection
 
 This example realizes a MODBUS time server which has the slave address 10.
 The source code of this program is searchable in the examples folder
-[clock-server](https://github.com/epsilonrt/libmodbuspp/blob/slave/examples/server/clock-server/main.cpp).
+[clock-server](https://github.com/epsilonrt/libmodbuspp/blob/master/examples/server/clock-server/main.cpp).
 
 As can be seen in this example libmodbuspp also has a template class
 [Modbus::Data](https://epsilonrt.github.io/libmodbuspp/classModbus_1_1Data.html)
@@ -101,7 +101,7 @@ that allows to easily manage registers of a size greater than or
 equal to 16 bits. This class allows you to manipulate all arithmetic types int, 
 long, float, double... in the form of MODBUS registers in a transparent manner 
 for the user.
-The default storage order of bytes and words is the big Indian but
+The default storage order of bytes and words is the big Endian but
 can be chosen when declaring the variable using enumeration
 [Modbus::Endian](https://epsilonrt.github.io/libmodbuspp/namespaceModbus.html#a64c21ecb024ca9647d853c9439f850d2), 
 for example:
@@ -142,13 +142,17 @@ int messageHandler (Message * req, Device * dev) {
     static uint16_t dummy = 1; 
     // get request parameters
     uint16_t N = req->quantity();
-    uint16_t index = req->startingAddress();
     // build response, see page 16 of MODBUS Application Protocol Specification
     Response rsp (*req); // uses copy constructor to keep transaction id
     rsp.setSize(1); // keep until function code
-    rsp.setByteCount (N * 2);
-    for (uint16_t i = 0; i < N; i++) {
-      rsp.setRegisterValue (index + i, dummy++);
+    if (N < 1 || N > 125) { // the request comes from the network: check it
+      rsp.setExceptionCode (IllegalDataValue);
+    }
+    else {
+      rsp.setByteCount (N * 2);
+      for (uint16_t i = 0; i < N; i++) { // from the first value of the response
+        rsp.setRegisterValue (i, dummy++);
+      }
     }
     return dev->sendRawMessage (rsp, true);
   }
@@ -156,7 +160,7 @@ int messageHandler (Message * req, Device * dev) {
 }
 ```
 
-The [virtual-server](https://github.com/epsilonrt/libmodbuspp/blob/slave/examples/server/virtual-server/main.cpp) 
+The [callback-server-json](https://github.com/epsilonrt/libmodbuspp/blob/master/examples/server/callback-server-json/main.cpp) 
 example illustrates this functionality.
 
 The [Modbus::Router](https://epsilonrt.github.io/libmodbuspp/classModbus_1_1Router.html) 
@@ -325,6 +329,9 @@ With `recovery-link`, a server or a router whose serial port disappears tries to
 open it again every second. As the number of a USB adapter may change, use its
 name in `/dev/serial/by-id`.
 
+A write request to the address 0 (broadcast) is executed by all the slaves of the
+server, without response. A router does not forward it to its other links.
+
 ### Several TCP clients
 
 A server or a router in TCP accepts several clients at the same time, 8 by
@@ -337,6 +344,16 @@ one exchange at a time on the RS485 line of a router. If a slave does not
 answer, all the clients wait for the end of its response timeout: choose a short
 `response-timeout` for the masters of the router, and a longer one for its
 clients.
+
+### Server in a thread
+
+After `run()`, the server and the callbacks run in their own thread. Nothing
+protects the blocks of a slave if the program changes them at the same time: a
+client may read a 32-bit value of which only one half is new. If this matters, use
+`poll()` and change the blocks between two calls.
+
+If a callback throws an exception, the server writes it on the standard error
+output and goes on. A callback may call `terminate()` or `close()`.
 
 ### The libmodbus included in libmodbuspp
 
@@ -473,7 +490,7 @@ You will find several examples in the folder
 
 The libmodbuspp-doc package provides documentation.
 
-The classes provided by the library are documented by man pages:
+The classes provided by the library are documented by man pages, among them:
 
 * The **Modbus_Master** page for the `Modbus::Master` class  
 * The **Modbus_Slave** page for the `Modbus::Slave` class  
@@ -510,7 +527,7 @@ which informs the server of what type of action to perform.
 
 To define multiple actions, some functions will have sub-function codes added to 
 them. For instance, the Master is able to read the ON/OFF states of a group of 
-discreet outputs or inputs. 
+discrete outputs or inputs. 
 It could also read/write the data contents of a group of MODBUS registers. 
 When the Master receives the Slave response, the function code field is used by 
 the Slave to indicate either an error-free response or an exception response. 

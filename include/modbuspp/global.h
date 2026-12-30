@@ -103,8 +103,9 @@ namespace Modbus {
    * these modes enable the RTS mode and set the polarity at the same time.
    *
    * When @b RtsUp is used, an ioctl call is made with RTS flag enabled then
-   * data is written on the bus after a delay of 1 ms, then another ioctl call
-   * is made with the RTS flag disabled and again a delay of 1 ms occurs.
+   * data is written on the bus after a delay, then another ioctl call is made
+   * with the RTS flag disabled and again a delay occurs. By default, this delay
+   * is the duration of one character, see RtuLayer::setRtsDelay().
    *
    * The @b RtsDown mode applies the same procedure but with an inverted RTS flag.
    */

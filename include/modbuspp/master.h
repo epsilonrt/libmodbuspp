@@ -207,7 +207,7 @@ namespace Modbus {
       const Slave &operator[] (int) const;
       
       /**
-       * @brief Check if the slave at the given address @b slaveAddrexists
+       * @brief Check if the slave at the given address @b slaveAddr exists
        */
       bool hasSlave (int slaveAddr) const;
       

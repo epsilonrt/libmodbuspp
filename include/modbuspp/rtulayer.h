@@ -200,7 +200,7 @@ namespace Modbus {
       /**
        * @brief Extracts the parity from a settings string.
        * @return the parity found. if no value is found, returns the default
-       * value, ie E for Even parity.
+       * value, ie N (no parity, 2 stop bits).
        */
       static char parity (const std::string & settings);
 

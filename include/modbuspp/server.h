@@ -73,7 +73,7 @@ namespace Modbus {
        * For the Tcp backend :
        * - @b connection specifies the host name or IP
        * address of the host to connect to, eg. "192.168.0.5" , "::1" or
-       * "server.com". A NULL value can be used to listen any addresses in server mode,
+       * "server.com". "*" can be used to listen on all the addresses in server mode,
        * - @b settings is the service name/port number to connect to.
        * To use the default Modbus port use the string "502". On many Unix
        * systems, it’s convenient to use a port number greater than or equal
@@ -231,12 +231,8 @@ namespace Modbus {
        * The slave must have been added with @b addSlave() else a
        * std::out_of_range exception is thrown.
        *
-       * If the Device that drives the slave to an RTU backend, we can access
-       * to the general call through the slave at address 0
-       * (added by the constructor).
-       *
-       * If the Device that drives the slave to a TCP backend, we can access to
-       * TCP messages through the slave at address 255 (added by the constructor).
+       * The default value is the address 0 (broadcast) in RTU, 255 in TCP. The
+       * constructor does not add these slaves: they must also have been added.
        */
       BufferedSlave & slave (int slaveAddr = -1);
 
@@ -251,12 +247,8 @@ namespace Modbus {
        * The slave must have been added with @b addSlave() else a
        * a nullptr is returned.
        *
-       * If the Device that drives the slave to an RTU backend, we can access
-       * to the general call through the slave at address 0
-       * (added by the constructor).
-       *
-       * If the Device that drives the slave to a TCP backend, we can access to
-       * TCP messages through the slave at address 255 (added by the constructor).
+       * The default value is the address 0 (broadcast) in RTU, 255 in TCP. The
+       * constructor does not add these slaves: they must also have been added.
        */
       BufferedSlave * slavePtr (int slaveAddr = -1);
 
@@ -279,7 +271,7 @@ namespace Modbus {
       const BufferedSlave &operator[] (int) const;
 
       /**
-       * @brief Check if the slave at the given address @b slaveAddrexists
+       * @brief Check if the slave at the given address @b slaveAddr exists
        */
       bool hasSlave (int slaveAddr) const;
 
@@ -296,6 +288,14 @@ namespace Modbus {
        * any slave registered by Server::addSlave().This will make it possible 
        * to process MODBUS messages not supported by libmodbus or, to route the 
        * messages to links not supported by libmodbus.  
+       *
+       * The content of the message is not checked: it is the one sent by the client.
+       * For example, quantity() may be 65535. Check it before you use it.
+       *
+       * In a server started by run(), the callbacks are called by its thread. If a
+       * callback throws an exception, it is written on std::cerr and the server goes
+       * on. With poll(), the exception is for the program that called poll().
+       * A callback may call terminate() or close(): the server stops after it.
        */
       void setMessageCallback (Message::Callback cb);
 

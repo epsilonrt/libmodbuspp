@@ -241,7 +241,7 @@ namespace Modbus {
        * a network or a bus
        *
        * @return true if successful.
-       * Otherwise it shall return -1 and set errno.
+       * Otherwise it shall return false and set errno.
        */
       virtual bool open();
 
@@ -280,6 +280,10 @@ namespace Modbus {
        *
        * When is set, the library will attempt an immediate reconnection when
        * the connection is reset by peer.
+       *
+       * @warning A master then repeats its request until it succeeds: as long as
+       * the server or the serial port is missing, the function that reads or writes
+       * does not return.
        * @return true if successful.
        */
       virtual bool setRecoveryLink (bool recovery = true);
