@@ -240,7 +240,7 @@ namespace Modbus {
         // from the most significant byte
         const std::size_t k = 2 * (words ? nb - 1 - i : i) + (msb == bytes ? 1 : 0);
 
-#if __BYTE_ORDER == __LITTLE_ENDIAN
+#if ! MODBUSPP_BIG_ENDIAN
         return sizeof (T) - 1 - k;
 #else
         return k;

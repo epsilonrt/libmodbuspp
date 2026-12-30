@@ -1,14 +1,20 @@
 name: Build and test
 
 on:
-  push:
-    branches: [ master, dev ]
-  pull_request:
-    branches: [ master, dev ]
-  workflow_dispatch:
-  # Used by prepare_release.yml
+  # Used by test_linux.yml, test_macos.yml, test_windows.yml: one badge for each of
+  # them, and by prepare_release.yml
   workflow_call:
     inputs:
+      systems:
+        description: JSON list of the systems
+        type: string
+        default: |
+          [
+            { "name": "Linux", "runner": "ubuntu-latest", "shell": "bash" },
+            { "name": "macOS", "runner": "macos-latest", "shell": "bash" },
+            { "name": "Windows MSVC", "runner": "windows-latest", "shell": "bash" },
+            { "name": "Windows MinGW", "runner": "windows-latest", "shell": "msys2 {0}" }
+          ]
       libmodbus_ref:
         description: Tag of libmodbus to use instead of the recorded version
         type: string
@@ -24,11 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: Linux, runner: ubuntu-latest, shell: bash }
-          - { name: macOS, runner: macos-latest, shell: bash }
-          - { name: Windows MSVC, runner: windows-latest, shell: bash }
-          - { name: Windows MinGW, runner: windows-latest, shell: 'msys2 {0}' }
+        include: ${{ fromJSON(inputs.systems) }}
     defaults:
       run:
         shell: ${{ matrix.shell }}

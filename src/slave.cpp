@@ -16,7 +16,9 @@
  */
 #include "modbuspp-prefix.h"
 #include "slave_p.h"
+#include "bits_p.h"
 #include "config.h"
+#include <algorithm>
 
 namespace Modbus {
 
@@ -87,8 +89,11 @@ namespace Modbus {
 
       if (modbus_set_slave (d->ctx(), d->id) == 0) {
 
-        return modbus_read_bits (d->ctx(),
-                                 pduAddress (addr), nb, (uint8_t *) dest);
+        uint8_t bits[MODBUS_MAX_READ_BITS]; // libmodbus refuses more
+        const int rc = modbus_read_bits (d->ctx(), pduAddress (addr), nb, bits);
+
+        bitsToBools (dest, bits, rc);
+        return rc;
       }
       return -1; // errno set by modbus_set_slave
     }
@@ -103,8 +108,11 @@ namespace Modbus {
 
       if (modbus_set_slave (d->ctx(), d->id) == 0) {
 
-        return modbus_read_input_bits (d->ctx(),
-                                       pduAddress (addr), nb, (uint8_t *) dest);
+        uint8_t bits[MODBUS_MAX_READ_BITS]; // libmodbus refuses more
+        const int rc = modbus_read_input_bits (d->ctx(), pduAddress (addr), nb, bits);
+
+        bitsToBools (dest, bits, rc);
+        return rc;
       }
       return -1; // errno set by modbus_set_slave
     }
@@ -152,8 +160,10 @@ namespace Modbus {
 
       if (modbus_set_slave (d->ctx(), d->id) == 0) {
 
-        return modbus_write_bits (d->ctx(),
-                                  pduAddress (addr), nb, (const uint8_t *) src);
+        uint8_t bits[MODBUS_MAX_WRITE_BITS] = { 0 }; // libmodbus refuses more
+
+        boolsToBits (bits, src, std::min (nb, MODBUS_MAX_WRITE_BITS));
+        return modbus_write_bits (d->ctx(), pduAddress (addr), nb, bits);
       }
       return -1; // errno set by modbus_set_slave
     }
@@ -273,7 +283,10 @@ namespace Modbus {
   // static
   void Slave::setBoolArray (bool * dest, const uint8_t * src, size_t n) {
 
-    modbus_set_bits_from_bytes ( (uint8_t *) dest, 0, n, src);
+    for (size_t i = 0; i < n; i++) {
+
+      dest[i] = ( (src[i / 8] >> (i % 8)) & 1) != 0;
+    }
   }
 
   // ---------------------------------------------------------------------------

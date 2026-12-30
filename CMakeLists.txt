@@ -18,11 +18,11 @@
 cmake_minimum_required (VERSION 3.16)
 
 project (MODBUSPP LANGUAGES C CXX)
-set (PROJECT_DESCRIPTION "Much more than a C++ wrapper for the libmodbus library")
+set (PROJECT_DESCRIPTION "C++ library for Modbus masters, servers and routers")
 set (PROJECT_DESCRIPTION_TEXT "\
-  A C++ wrapper for the libmodbus library, to send/receive data with a device which\n\
-  respects the Modbus protocol. This library can use a serial port or an\n\
-  Ethernet connection."
+  A C++ library to write Modbus masters (clients), servers (slaves) and routers,\n\
+  over serial lines (RTU) or Ethernet (TCP). They can be configured with JSON\n\
+  files. It includes its own patched copy of libmodbus."
 )
 
 # library for the Modbus protocol
@@ -102,13 +102,6 @@ set(MODBUSPP_VERSION
   ${MODBUSPP_VERSION_MAJOR}.${MODBUSPP_VERSION_MINOR}.${MODBUSPP_VERSION_PATCH})
 configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/version.h.in
                 ${CMAKE_CURRENT_BINARY_DIR}/version.h @ONLY)
-
-include(CheckTypeSize)
-check_type_size(bool SIZEOF_BOOL BUILTIN_TYPES_ONLY LANGUAGE CXX)
-message(STATUS "  size of bool is ${SIZEOF_BOOL}")
-if (NOT ${SIZEOF_BOOL} EQUAL 1)
-  message(FATAL_ERROR "bool must have a size of 1 byte !")
-endif()
 
 include(CheckSymbolExists)
 check_symbol_exists(TIOCSRS485 sys/ioctl.h MODBUSPP_HAVE_TIOCRS485)

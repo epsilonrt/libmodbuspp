@@ -88,7 +88,8 @@ namespace Modbus {
        *  specifies the parity and the bits of stop.
        *
        *  According to Modbus RTU specifications :
-       *    - the possible combinations for PS are E1, O1 and N2.
+       *    - the possible combinations for PS are E1, O1 and N2. N1, E2 and O2
+       *      are used if they are written, but do not follow the specifications.
        *    - the number of bits of data must be 8, also there is no possibility
        *      to change this setting
        *    .

@@ -553,6 +553,17 @@ namespace Modbus {
   bool
   Device::Private::open () {
 
+    if (debug && backend->net() == Rtu) {
+      const RtuLayer & rtu = *static_cast<RtuLayer *> (backend);
+
+      if (rtu.stop() != (rtu.parity() == 'N' ? 2 : 1)) {
+
+        std::cerr << "WARNING " << rtu.port() << ": 8" << rtu.parity() << rtu.stop()
+                  << " does not follow the Modbus specification, which requires 8"
+                  << rtu.parity() << (rtu.parity() == 'N' ? 2 : 1) << std::endl;
+      }
+    }
+
     if (modbus_connect (ctx()) == 0) {
       // avoid that the slave takes the pulse of 40μs created by the
       // driver when opening the port as a start bit.
