@@ -13,12 +13,12 @@ libmodbussp will be used in version 2 of the utility [mbpoll](https://github.com
 Like libmodbus, libmodbuspp is cross-platform and can be compiled on
 Gnu/Linux and other Unix, Windows™ and macOS™.
 
-The [Modbus::Master](http://www.epsilonrt.fr/modbuspp/classModbus_1_1Master.html)
+The [Modbus::Master](https://epsilonrt.github.io/libmodbuspp/classModbus_1_1Master.html)
 class allows you to design clients (also called masters), who communicate with 
 servers (also called slaves).
 That is, Modbus::Master can read or write data to slaves.
 To do this, Modbus::Master is associated with the 
-[Modbus::Slave](http://www.epsilonrt.fr/modbuspp/classModbus_1_1Slave.html) 
+[Modbus::Slave](https://epsilonrt.github.io/libmodbuspp/classModbus_1_1Slave.html) 
 class which allows to perform the read and write operations, 
 here are an example of use:
 
@@ -37,11 +37,11 @@ This example reads the input registers number 1 and 2 of the MODBUS slave
 in the examples folder 
 [read-input-registers](https://github.com/epsilonrt/libmodbuspp/blob/master/examples/master/read-input-registers/main.cpp)
 
-The [Modbus::Server](http://www.epsilonrt.fr/modbuspp/classModbus_1_1Server.html) 
+The [Modbus::Server](https://epsilonrt.github.io/libmodbuspp/classModbus_1_1Server.html) 
 class is used to design servers. An object of the class Modbus::Server allows to 
 implement one or **more** slaves that can be dissociated by the use of a different address.
 The Modbus::Server class is associated with the 
-[Modbus::BufferedSlave](http://www.epsilonrt.fr/modbuspp/classModbus_1_1BufferedSlave.html) 
+[Modbus::BufferedSlave](https://epsilonrt.github.io/libmodbuspp/classModbus_1_1BufferedSlave.html) 
 class to implement slaves.
 Modbus::BufferedSlave used by Modbus::Server is derived from Modbus::Slave
 used by Modbus::Master, it allows to define data blocks corresponding to each 
@@ -96,14 +96,14 @@ The source code of this program is searchable in the examples folder
 [clock-server](https://github.com/epsilonrt/libmodbuspp/blob/slave/examples/server/clock-server/main.cpp).
 
 As can be seen in this example libmodbuspp also has a template class
-[Modbus::Data](http://www.epsilonrt.fr/modbuspp/classModbus_1_1Data.html)
+[Modbus::Data](https://epsilonrt.github.io/libmodbuspp/classModbus_1_1Data.html)
 that allows to easily manage registers of a size greater than or 
 equal to 16 bits. This class allows you to manipulate all arithmetic types int, 
 long, float, double... in the form of MODBUS registers in a transparent manner 
 for the user.
 The default storage order of bytes and words is the big Indian but
 can be chosen when declaring the variable using enumeration
-[Modbus::Endian](http://www.epsilonrt.fr/modbuspp/namespaceModbus.html#a64c21ecb024ca9647d853c9439f850d2), 
+[Modbus::Endian](https://epsilonrt.github.io/libmodbuspp/namespaceModbus.html#a64c21ecb024ca9647d853c9439f850d2), 
 for example:
 
 ```cpp
@@ -121,10 +121,10 @@ the server (Modbus::Server).
 to perform a custom processing of requests.
 
 The processing of messages by the callback functions is simplified thanks to the 
-[Modbus::Request](http://www.epsilonrt.fr/modbuspp/classModbus_1_1Request.html) 
-and [Modbus::Response](http://www.epsilonrt.fr/modbuspp/classModbus_1_1Response.html) 
+[Modbus::Request](https://epsilonrt.github.io/libmodbuspp/classModbus_1_1Request.html) 
+and [Modbus::Response](https://epsilonrt.github.io/libmodbuspp/classModbus_1_1Response.html) 
 classes (derived from the 
-[Modbus::Message](http://www.epsilonrt.fr/modbuspp/classModbus_1_1Message.html) class).
+[Modbus::Message](https://epsilonrt.github.io/libmodbuspp/classModbus_1_1Message.html) class).
 
 The Server class is used to intercept received messages.  
 The installation of the callback function is performed by Server::setMessageCallback().  
@@ -159,7 +159,7 @@ int messageHandler (Message * req, Device * dev) {
 The [virtual-server](https://github.com/epsilonrt/libmodbuspp/blob/slave/examples/server/virtual-server/main.cpp) 
 example illustrates this functionality.
 
-The [Modbus::Router](http://www.epsilonrt.fr/modbuspp/classModbus_1_1Router.html) 
+The [Modbus::Router](https://epsilonrt.github.io/libmodbuspp/classModbus_1_1Router.html) 
 class performs a MODBUS message routing using the additional 
 address which is a byte which precedes the byte of the function code. 
 This additional address is also called "Unit Identifier" in MODBUS-TCP and 
@@ -351,7 +351,7 @@ Two consequences:
 
 ## Quickstart guide
 
-libmodbuspp comes with full documentation in manual and [html](http://www.epsilonrt.fr/modbuspp/) format.
+libmodbuspp comes with full documentation in manual and [html](https://epsilonrt.github.io/libmodbuspp/) format.
 
 ### Installation
 
@@ -370,7 +370,8 @@ This repository provides libmodbuspp packages for Debian and Raspberry Pi OS: `a
 
 Each release provides `libmodbuspp_X.Y.Z_macos_universal.pkg`, for Intel and Apple
 Silicon Macs, macOS 11 or later. It installs in `/usr/local` the shared and static
-libraries, the headers and the files for CMake and pkg-config. Nothing else is needed.
+libraries, the headers, the files for CMake and pkg-config, and a manual page for each
+class (`man Modbus_Master`). Nothing else is needed.
 
 This package is neither signed nor notarized by Apple: macOS blocks it when it is
 opened from the Finder. Allow it in System Settings > Privacy & Security, or install it
@@ -528,4 +529,4 @@ normal response.
 
 libmodbuspp is published under the LGPL-2.1-or-later license. It includes
 [libmodbus](https://libmodbus.org/), Copyright © Stéphane Raimbault, published
-under the same license and modified by the patches of [patches/libmodbus](patches/libmodbus).
+under the same license and modified by the patches of [patches/libmodbus](https://github.com/epsilonrt/libmodbuspp/tree/master/patches/libmodbus).

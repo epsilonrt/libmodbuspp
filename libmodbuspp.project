@@ -31,10 +31,7 @@
   </VirtualDirectory>
   <VirtualDirectory Name="doc">
     <File Name="doc/DoxygenLayout.xml"/>
-    <File Name="doc/build_main_page.sh.in"/>
     <File Name="doc/Doxyfile.in"/>
-    <File Name="doc/main_page_footer.dox"/>
-    <File Name="doc/main_page_header.dox"/>
     <File Name="doc/CMakeLists.txt"/>
   </VirtualDirectory>
   <VirtualDirectory Name="dev">
