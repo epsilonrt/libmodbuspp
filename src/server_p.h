@@ -51,7 +51,7 @@ namespace Modbus {
       static int receive (Private * d);
       int waitReadable (int fd, long timeout_ms);
       int waitClient ();
-      int frameState (int fd, size_t & received) const;
+      bool isComplete (int fd, size_t & received) const;
       void skipExtraBytes (int received);
       void broadcast (int rc);
       int reply (BufferedSlave * slv, int rc);

@@ -160,6 +160,12 @@ static void clients () {
     CHECK (bad.send ({ 0, 5, 0, 0, 0, 8, 10, 3, 0, 9, 0, 1, 0xAA, 0xBB }));
     CHECK (bad.receive() == response (5, 109));
     CHECK (bad.send (request (6, 10)) && bad.receive() == response (6, 110));
+    // Not enough bytes, or a senseless length: libmodbus has always ignored it
+    for (uint8_t length : { 0, 1, 5 }) {
+      CHECK (bad.send ({ 0, 6, 0, 0, 0, length, 10, 3, 0, 9, 0, 1 }));
+      CHECK (bad.receive() == response (6, 109));
+    }
+    CHECK (bad.send ({ 0, 6, 0, 0, 2, 6, 10, 3, 0, 9, 0, 1 }) && bad.receive() == response (6, 109));
     // Two requests in the same block
     Bytes two = request (7, 11);
     const Bytes second = request (8, 12);
@@ -174,9 +180,10 @@ static void clients () {
     CHECK (both[10] == 111 && both[21] == 112);
   }
 
-  // A header that does not match its function: this client is dropped
+  // Incomplete requests, or too long: this client is dropped
   for (const Bytes & r : { Bytes ({ 0, 1, 0, 0, 0, 3, 10, 3, 0 }), Bytes ({ 0, 1, 0, 0, 0, 1, 10 }),
                            Bytes ({ 0, 1, 0, 0, 2, 0, 10, 3 }),
+                           Bytes ({ 0, 1, 0, 0, 0, 15, 10, 23, 0, 0, 0, 1, 0, 0, 0, 1, 255, 0, 0 }),
                            Bytes ({ 0, 1, 0, 0, 0, 8, 10, 16, 0, 0, 0, 1, 200, 0 }) }) {
     Client bad;
     CHECK (bad.send (r) && bad.receive (1500).empty());

@@ -760,9 +760,8 @@ namespace Modbus {
         if (waiting[i]) {
           Client & c = clients[i];
           size_t received = 0;
-          const int state = frameState (c.sock, received);
 
-          if (state == 0) {
+          if (! isComplete (c.sock, received)) {
 
             // The others do not wait for the end of this request
             if (received != c.received) {
@@ -774,12 +773,9 @@ namespace Modbus {
 
               continue;
             }
-          }
-          if (state <= 0) {
-
             dropClient (i);
             clientLost = true;
-            errno = state ? EMBBADDATA : ETIMEDOUT;
+            errno = ETIMEDOUT;
             return -1;
           }
 
@@ -815,9 +811,9 @@ namespace Modbus {
 
   // ---------------------------------------------------------------------------
   // Looks at the bytes sent by a TCP client, without reading them.
-  // returns 1 if modbus_receive() can read a request without waiting, or if the
-  // client has left, 0 if the request is not complete, -1 if it is not valid
-  int Server::Private::frameState (int fd, size_t & received) const {
+  // returns true if modbus_receive() can read a request without waiting, or if
+  // the client has left, false if the request is not complete
+  bool Server::Private::isComplete (int fd, size_t & received) const {
     const size_t header = 7; // MBAP, with the slave address
     uint8_t b[MODBUS_TCP_MAX_ADU_LENGTH];
     const int rc = static_cast<int> (::recv (fd, reinterpret_cast<char *> (b), sizeof (b), MSG_PEEK));
@@ -825,47 +821,54 @@ namespace Modbus {
     received = rc > 0 ? rc : 0;
     if (rc <= 0) {
 
-      return 1;
+      return true;
     }
-    if (received < header) {
+    if (received <= header) {
 
-      return 0;
-    }
-
-    const size_t length = (b[4] << 8) + b[5]; // from the slave address
-    if (length < 2 || length + 6 > sizeof (b)) {
-
-      return -1;
-    }
-    if (received < length + 6) {
-
-      return 0;
+      return false;
     }
 
-    // libmodbus computes the length with the function: it must not read more
+    // libmodbus does not use the length of the header, but computes it with the
+    // function: some clients give a wrong one, and are served nevertheless
     const uint8_t * pdu = &b[header];
-    size_t expected = 0; // bytes after the function code
+    size_t length = 1;
     if (pdu[0] <= WriteSingleRegister) {
 
-      expected = 4;
+      length += 4;
     }
     else if (pdu[0] == WriteMultipleCoils || pdu[0] == WriteMultipleRegisters) {
 
-      expected = 5;
+      length += 5;
     }
     else if (pdu[0] == MaskWriteRegister) {
 
-      expected = 6;
+      length += 6;
     }
     else if (pdu[0] == ReadWriteMultipleRegisters) {
 
-      expected = 9;
+      length += 9;
     }
-    if (length - 2 >= expected && (expected == 5 || expected == 9)) {
+    if (received < header + length) {
 
-      expected += pdu[expected]; // byte count
+      return false;
     }
-    return length - 2 >= expected ? 1 : -1;
+    if (length == 6 || length == 10) {
+
+      length += pdu[length - 1]; // byte count
+    }
+    length += header;
+    if (length > sizeof (b)) {
+
+      return true; // libmodbus refuses it without waiting
+    }
+
+    // The bytes that libmodbus does not read, see skipExtraBytes()
+    const size_t announced = 6 + (b[4] << 8) + b[5];
+    if (announced > length && announced <= sizeof (b)) {
+
+      length = announced;
+    }
+    return received >= length;
   }
 
   // ---------------------------------------------------------------------------
@@ -877,7 +880,7 @@ namespace Modbus {
     if (length > received && length <= MODBUS_TCP_MAX_ADU_LENGTH) {
       char b[MODBUS_TCP_MAX_ADU_LENGTH];
 
-      // They have already arrived, see frameState()
+      // They have already arrived, see isComplete()
       ::recv (modbus_get_socket (ctx()), b, length - received, 0);
     }
   }
