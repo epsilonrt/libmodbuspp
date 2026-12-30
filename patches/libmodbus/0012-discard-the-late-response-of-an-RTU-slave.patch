@@ -1,0 +1,297 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Wed, 30 Dec 2026 20:41:01 +0100
+Subject: [PATCH] discard the late response of an RTU slave
+
+When a slave responded after the response timeout, its response was taken for
+that of the next request, and so on: with the same slave and the same function,
+all the next values were those of the request before, without any error. After a
+timeout or an unexpected response, wait for the late response before the next
+request, and discard it. The longest wait is another response timeout, 1 s at
+most, counted from the end of the first; there is none if the program has already
+waited for that long.
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+Signed-off-by: epsilonrt <epsilonrt@epsilonrt.fr>
+---
+ src/modbus-private.h |  13 ++++++
+ src/modbus-rtu.c     | 101 +++++++++++++++++++++++++++++++++----------
+ src/modbus.c         |  25 +++++++++--
+ 3 files changed, 113 insertions(+), 26 deletions(-)
+
+diff --git a/src/modbus-private.h b/src/modbus-private.h
+index 0ca4135..84f19af 100644
+--- a/src/modbus-private.h
++++ b/src/modbus-private.h
+@@ -5,6 +5,7 @@
+  *
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: no FD_SETSIZE limit on Windows
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: late response of an RTU slave
+  */
+ 
+ #ifndef MODBUS_PRIVATE_H
+@@ -116,6 +117,16 @@ typedef struct _modbus_backend {
+     void (*free)(modbus_t *ctx);
+ } modbus_backend_t;
+ 
++/* State of an RTU line after an exchange */
++typedef enum {
++    /* Nothing more is expected */
++    _RTU_LINE_CLEAN = 0,
++    /* The rest of a damaged message may still be there */
++    _RTU_LINE_DIRTY,
++    /* The response to the last request has not been received, it may be late */
++    _RTU_LINE_LATE_RESPONSE
++} rtu_line_t;
++
+ struct _modbus {
+     /* Slave address */
+     int slave;
+@@ -131,6 +142,8 @@ struct _modbus {
+        another slave: address of this slave, otherwise -1. Reset as soon as the
+        message received is known to be a request. */
+     int ignored_slave;
++    /* RTU only: what to do before the next frame is sent */
++    rtu_line_t rtu_line;
+     const modbus_backend_t *backend;
+     void *backend_data;
+ };
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index bfe1a96..2b76cf6 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -11,6 +11,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: wait for a request on Windows
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: set errno on Windows
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-29: discard the bytes received before the port was opened
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: late response of an RTU slave
+  */
+ 
+ #include <errno.h>
+@@ -351,6 +352,7 @@ static void _modbus_rtu_discard_old_bytes(modbus_t *ctx)
+     _modbus_rtu_wait_until(_modbus_rtu_now() + _MODBUS_RTU_OPENING_TIME);
+     _modbus_rtu_flush(ctx);
+     ((modbus_rtu_t *) ctx->backend_data)->last_activity = 0;
++    ctx->rtu_line = _RTU_LINE_CLEAN;
+ }
+ 
+ static ssize_t _modbus_rtu_write(modbus_t *ctx, const uint8_t *req, int req_length)
+@@ -412,29 +414,6 @@ static ssize_t _modbus_rtu_write(modbus_t *ctx, const uint8_t *req, int req_leng
+ #endif
+ }
+ 
+-static ssize_t _modbus_rtu_send(modbus_t *ctx, const uint8_t *req, int req_length)
+-{
+-    modbus_rtu_t *ctx_rtu = ctx->backend_data;
+-    uint64_t start;
+-    ssize_t rc;
+-
+-    _modbus_rtu_wait_silence(ctx);
+-    start = _modbus_rtu_now();
+-    rc = _modbus_rtu_write(ctx, req, req_length);
+-    if (rc > 0) {
+-        const int saved_errno = errno;
+-        const uint64_t now = _modbus_rtu_now();
+-
+-        /* The system may return before the bytes are on the line */
+-        ctx_rtu->last_activity = start + (uint64_t) rc * ctx_rtu->char_time;
+-        if (ctx_rtu->last_activity < now) {
+-            ctx_rtu->last_activity = now;
+-        }
+-        errno = saved_errno;
+-    }
+-    return rc;
+-}
+-
+ static ssize_t _modbus_rtu_recv(modbus_t *ctx, uint8_t *rsp, int rsp_length);
+ static int
+ _modbus_rtu_select(modbus_t *ctx, fd_set *rset, struct timeval *tv, int length_to_read);
+@@ -461,6 +440,77 @@ static void _modbus_rtu_discard(modbus_t *ctx)
+     }
+ }
+ 
++/* Longest additional time given to a late response, in us */
++#define _MODBUS_RTU_LATE_TIME_MAX 1000000
++
++/* If the slave responds after the response timeout, its response would be taken
++   for that of the next request, and so on: with the same slave and the same
++   function, all the next values would be those of the request before, without any
++   error. Before a new request, waits for this response and discards it. The
++   longest wait is another response timeout, counted from the end of the first.
++   Nothing to wait for if this time has already elapsed. */
++static void _modbus_rtu_clean_line(modbus_t *ctx)
++{
++    modbus_rtu_t *ctx_rtu = ctx->backend_data;
++    const uint64_t timeout =
++        (uint64_t) ctx->response_timeout.tv_sec * 1000000 + ctx->response_timeout.tv_usec;
++    const uint64_t end = ctx_rtu->last_activity + timeout +
++                         (timeout < _MODBUS_RTU_LATE_TIME_MAX ? timeout
++                                                              : _MODBUS_RTU_LATE_TIME_MAX);
++    const uint64_t now = _modbus_rtu_now();
++
++    if (ctx->rtu_line == _RTU_LINE_CLEAN || !ctx->backend->is_connected(ctx)) {
++        return;
++    }
++
++    if (ctx->rtu_line == _RTU_LINE_LATE_RESPONSE && ctx_rtu->last_activity != 0 &&
++        now < end) {
++        struct timeval tv;
++        fd_set rset;
++
++        if (ctx->debug) {
++            printf("Waiting for a late response...\n");
++        }
++        tv.tv_sec = (long) ((end - now) / 1000000);
++        tv.tv_usec = (long) ((end - now) % 1000000);
++        FD_ZERO(&rset);
++        if (ctx->s >= 0) {
++            FD_SET(ctx->s, &rset);
++        }
++        /* Returns as soon as it starts */
++        if (_modbus_rtu_select(ctx, &rset, &tv, 1) > 0) {
++            _modbus_rtu_discard(ctx);
++        }
++    } else {
++        _modbus_rtu_discard(ctx);
++    }
++    ctx->rtu_line = _RTU_LINE_CLEAN;
++}
++
++static ssize_t _modbus_rtu_send(modbus_t *ctx, const uint8_t *req, int req_length)
++{
++    modbus_rtu_t *ctx_rtu = ctx->backend_data;
++    uint64_t start;
++    ssize_t rc;
++
++    _modbus_rtu_clean_line(ctx);
++    _modbus_rtu_wait_silence(ctx);
++    start = _modbus_rtu_now();
++    rc = _modbus_rtu_write(ctx, req, req_length);
++    if (rc > 0) {
++        const int saved_errno = errno;
++        const uint64_t now = _modbus_rtu_now();
++
++        /* The system may return before the bytes are on the line */
++        ctx_rtu->last_activity = start + (uint64_t) rc * ctx_rtu->char_time;
++        if (ctx_rtu->last_activity < now) {
++            ctx_rtu->last_activity = now;
++        }
++        errno = saved_errno;
++    }
++    return rc;
++}
++
+ /* There is only one exchange at a time on the line: a request, then the response
+    of the slave, or nothing if it doesn't respond. After a request to another
+    slave, a server must wait for the end of this exchange. The request is for
+@@ -538,6 +588,7 @@ static int _modbus_rtu_pre_check_confirmation(modbus_t *ctx,
+                     rsp[0],
+                     req[0]);
+         }
++        ctx->rtu_line = _RTU_LINE_LATE_RESPONSE;
+         errno = EMBBADSLAVE;
+         return -1;
+     } else {
+@@ -582,9 +633,11 @@ static int _modbus_rtu_check_integrity(modbus_t *ctx, uint8_t *msg, const int ms
+         if (ctx->error_recovery & MODBUS_ERROR_RECOVERY_PROTOCOL) {
+             _modbus_rtu_flush(ctx);
+         }
++        ctx->rtu_line = _RTU_LINE_DIRTY;
+         errno = EMBBADCRC;
+         return -1;
+     }
++    ctx->rtu_line = _RTU_LINE_CLEAN;
+ 
+     /* Filter on the Modbus unit identifier (slave) in RTU mode */
+     if (!_modbus_rtu_is_accepted(ctx, slave)) {
+@@ -1482,6 +1535,7 @@ _modbus_rtu_select(modbus_t *ctx, fd_set *rset, struct timeval *tv, int length_t
+     s_rc = win32_ser_select(
+         &((modbus_rtu_t *) ctx->backend_data)->w_ser, length_to_read, tv);
+     if (s_rc == 0) {
++        ctx->rtu_line = _RTU_LINE_LATE_RESPONSE;
+         errno = ETIMEDOUT;
+         return -1;
+     }
+@@ -1511,6 +1565,7 @@ _modbus_rtu_select(modbus_t *ctx, fd_set *rset, struct timeval *tv, int length_t
+ 
+     if (s_rc == 0) {
+         /* Timeout */
++        ctx->rtu_line = _RTU_LINE_LATE_RESPONSE;
+         errno = ETIMEDOUT;
+         return -1;
+     }
+diff --git a/src/modbus.c b/src/modbus.c
+index 628e6c8..e698bb1 100644
+--- a/src/modbus.c
++++ b/src/modbus.c
+@@ -12,6 +12,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: reopen a lost serial port
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: no pause before an exception in TCP
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: late response of an RTU slave
+  */
+ 
+ #include <errno.h>
+@@ -512,8 +513,11 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+                 int saved_errno = errno;
+ 
+                 if (errno == ETIMEDOUT) {
+-                    _sleep_response_timeout(ctx);
+-                    modbus_flush(ctx);
++                    /* In RTU, this is done before the next request */
++                    if (ctx->backend->backend_type != _MODBUS_BACKEND_TYPE_RTU) {
++                        _sleep_response_timeout(ctx);
++                        modbus_flush(ctx);
++                    }
+                 } else if (_is_serial_port_lost(ctx) || errno == EBADF) {
+                     modbus_close(ctx);
+                     modbus_connect(ctx);
+@@ -591,6 +595,7 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+             case _STEP_META:
+                 length_to_read = compute_data_length_after_meta(ctx, msg, msg_type);
+                 if ((msg_length + length_to_read) > ctx->backend->max_adu_length) {
++                    ctx->rtu_line = _RTU_LINE_DIRTY;
+                     errno = EMBBADDATA;
+                     _error_print(ctx, "too many data");
+                     return -1;
+@@ -686,7 +691,8 @@ int modbus_receive_confirmation(modbus_t *ctx, uint8_t *rsp)
+     return _modbus_receive_msg(ctx, rsp, MSG_CONFIRMATION);
+ }
+ 
+-static int check_confirmation(modbus_t *ctx, uint8_t *req, uint8_t *rsp, int rsp_length)
++static int
++compare_confirmation(modbus_t *ctx, uint8_t *req, uint8_t *rsp, int rsp_length)
+ {
+     int rc;
+     int rsp_length_computed;
+@@ -845,6 +851,18 @@ static int check_confirmation(modbus_t *ctx, uint8_t *req, uint8_t *rsp, int rsp
+     return rc;
+ }
+ 
++static int check_confirmation(modbus_t *ctx, uint8_t *req, uint8_t *rsp, int rsp_length)
++{
++    const int rc = compare_confirmation(ctx, req, rsp, rsp_length);
++
++    if (rc == -1 &&
++        (errno == EMBBADDATA || errno == EMBBADEXC || errno == EMBBADSLAVE)) {
++        /* Response to a previous request: that of this one is still to come */
++        ctx->rtu_line = _RTU_LINE_LATE_RESPONSE;
++    }
++    return rc;
++}
++
+ static int
+ response_io_status(uint8_t *tab_io_status, int address, int nb, uint8_t *rsp, int offset)
+ {
+@@ -2108,6 +2126,7 @@ void _modbus_init_common(modbus_t *ctx)
+     ctx->indication_timeout.tv_usec = 0;
+ 
+     ctx->ignored_slave = -1;
++    ctx->rtu_line = _RTU_LINE_CLEAN;
+ }
+ 
+ /* Define the slave number */
+-- 
+2.39.5
+

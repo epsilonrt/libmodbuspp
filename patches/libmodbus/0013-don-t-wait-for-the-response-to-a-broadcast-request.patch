@@ -1,0 +1,188 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Wed, 30 Dec 2026 20:41:01 +0100
+Subject: [PATCH] don't wait for the response to a broadcast request
+
+The slaves of an RTU line don't respond to a write request sent to all of them,
+so the functions that write waited for the whole response timeout, then failed
+although the request had been executed. Wait for the turnaround delay of the
+specification only (200 ms, or the response timeout if it is shorter), then
+return the number of values written, as with one slave. If a slave responds in
+spite of the specification, its response is still used.
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+Signed-off-by: epsilonrt <epsilonrt@epsilonrt.fr>
+---
+ src/modbus-private.h |  2 ++
+ src/modbus-rtu.c     | 22 +++++++++++++++++
+ src/modbus.c         | 59 +++++++++++++++++++++++++++++---------------
+ 3 files changed, 63 insertions(+), 20 deletions(-)
+
+diff --git a/src/modbus-private.h b/src/modbus-private.h
+index 84f19af..a7d2c4d 100644
+--- a/src/modbus-private.h
++++ b/src/modbus-private.h
+@@ -6,6 +6,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: no FD_SETSIZE limit on Windows
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: late response of an RTU slave
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: no response to a broadcast request
+  */
+ 
+ #ifndef MODBUS_PRIVATE_H
+@@ -151,6 +152,7 @@ struct _modbus {
+ void _modbus_init_common(modbus_t *ctx);
+ void _error_print(modbus_t *ctx, const char *context);
+ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type);
++void _modbus_rtu_get_turnaround_delay(modbus_t *ctx, struct timeval *delay);
+ 
+ #ifndef HAVE_STRLCPY
+ size_t strlcpy(char *dest, const char *src, size_t dest_size);
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index 2b76cf6..d1d0531 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -12,6 +12,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: set errno on Windows
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-29: discard the bytes received before the port was opened
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: late response of an RTU slave
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: no response to a broadcast request
+  */
+ 
+ #include <errno.h>
+@@ -511,6 +512,27 @@ static ssize_t _modbus_rtu_send(modbus_t *ctx, const uint8_t *req, int req_lengt
+     return rc;
+ }
+ 
++/* The specification recommends 100 to 200 ms, in us */
++#define _MODBUS_RTU_TURNAROUND_DELAY 200000
++
++/* Time to wait after a broadcast request, or the response timeout if it is
++   shorter. The system may still be sending the request. */
++void _modbus_rtu_get_turnaround_delay(modbus_t *ctx, struct timeval *delay)
++{
++    const modbus_rtu_t *ctx_rtu = ctx->backend_data;
++    const uint64_t timeout =
++        (uint64_t) ctx->response_timeout.tv_sec * 1000000 + ctx->response_timeout.tv_usec;
++    const uint64_t now = _modbus_rtu_now();
++    uint64_t us =
++        timeout < _MODBUS_RTU_TURNAROUND_DELAY ? timeout : _MODBUS_RTU_TURNAROUND_DELAY;
++
++    if (ctx_rtu->last_activity > now) {
++        us += ctx_rtu->last_activity - now;
++    }
++    delay->tv_sec = (long) (us / 1000000);
++    delay->tv_usec = (long) (us % 1000000);
++}
++
+ /* There is only one exchange at a time on the line: a request, then the response
+    of the slave, or nothing if it doesn't respond. After a request to another
+    slave, a server must wait for the end of this exchange. The request is for
+diff --git a/src/modbus.c b/src/modbus.c
+index e698bb1..ffd965a 100644
+--- a/src/modbus.c
++++ b/src/modbus.c
+@@ -13,6 +13,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: reopen a lost serial port
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: no pause before an exception in TCP
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: late response of an RTU slave
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: no response to a broadcast request
+  */
+ 
+ #include <errno.h>
+@@ -863,6 +864,40 @@ static int check_confirmation(modbus_t *ctx, uint8_t *req, uint8_t *rsp, int rsp
+     return rc;
+ }
+ 
++/* Receives and checks the response to a write request. The slaves of an RTU line
++   execute a broadcast request without responding: the request is successful if
++   nothing is received during the turnaround delay, which gives them the time to
++   execute it. A slave that responds in spite of the specification is accepted. */
++static int receive_write_confirmation(modbus_t *ctx, uint8_t *req, uint8_t *rsp)
++{
++    const int is_broadcast = ctx->backend->backend_type == _MODBUS_BACKEND_TYPE_RTU &&
++                             req[0] == MODBUS_BROADCAST_ADDRESS;
++    const struct timeval response_timeout = ctx->response_timeout;
++    int rc;
++
++    if (is_broadcast) {
++        _modbus_rtu_get_turnaround_delay(ctx, &ctx->response_timeout);
++    }
++    rc = _modbus_receive_msg(ctx, rsp, MSG_CONFIRMATION);
++    ctx->response_timeout = response_timeout;
++
++    if (rc == -1) {
++        if (is_broadcast && errno == ETIMEDOUT) {
++            const int function = req[ctx->backend->header_length];
++
++            ctx->rtu_line = _RTU_LINE_DIRTY;
++            if (function == MODBUS_FC_WRITE_MULTIPLE_COILS ||
++                function == MODBUS_FC_WRITE_MULTIPLE_REGISTERS) {
++                return (req[ctx->backend->header_length + 3] << 8) +
++                       req[ctx->backend->header_length + 4];
++            }
++            return 1;
++        }
++        return -1;
++    }
++    return check_confirmation(ctx, req, rsp, rc);
++}
++
+ static int
+ response_io_status(uint8_t *tab_io_status, int address, int nb, uint8_t *rsp, int offset)
+ {
+@@ -1793,11 +1828,7 @@ static int write_single(modbus_t *ctx, int function, int addr, const uint16_t va
+         /* Used by write_bit and write_register */
+         uint8_t rsp[MAX_MESSAGE_LENGTH];
+ 
+-        rc = _modbus_receive_msg(ctx, rsp, MSG_CONFIRMATION);
+-        if (rc == -1)
+-            return -1;
+-
+-        rc = check_confirmation(ctx, req, rsp, rc);
++        rc = receive_write_confirmation(ctx, req, rsp);
+     }
+ 
+     return rc;
+@@ -1878,11 +1909,7 @@ int modbus_write_bits(modbus_t *ctx, int addr, int nb, const uint8_t *src)
+     if (rc > 0) {
+         uint8_t rsp[MAX_MESSAGE_LENGTH];
+ 
+-        rc = _modbus_receive_msg(ctx, rsp, MSG_CONFIRMATION);
+-        if (rc == -1)
+-            return -1;
+-
+-        rc = check_confirmation(ctx, req, rsp, rc);
++        rc = receive_write_confirmation(ctx, req, rsp);
+     }
+ 
+     return rc;
+@@ -1927,11 +1954,7 @@ int modbus_write_registers(modbus_t *ctx, int addr, int nb, const uint16_t *src)
+     if (rc > 0) {
+         uint8_t rsp[MAX_MESSAGE_LENGTH];
+ 
+-        rc = _modbus_receive_msg(ctx, rsp, MSG_CONFIRMATION);
+-        if (rc == -1)
+-            return -1;
+-
+-        rc = check_confirmation(ctx, req, rsp, rc);
++        rc = receive_write_confirmation(ctx, req, rsp);
+     }
+ 
+     return rc;
+@@ -1970,11 +1993,7 @@ int modbus_mask_write_register(modbus_t *ctx,
+         /* Used by write_bit and write_register */
+         uint8_t rsp[MAX_MESSAGE_LENGTH];
+ 
+-        rc = _modbus_receive_msg(ctx, rsp, MSG_CONFIRMATION);
+-        if (rc == -1)
+-            return -1;
+-
+-        rc = check_confirmation(ctx, req, rsp, rc);
++        rc = receive_write_confirmation(ctx, req, rsp);
+     }
+ 
+     return rc;
+-- 
+2.39.5
+

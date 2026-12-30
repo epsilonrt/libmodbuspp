@@ -28,6 +28,7 @@
 #define _modbus_init_common              modbuspp__modbus_init_common
 #define _modbus_receive_msg              modbuspp__modbus_receive_msg
 #define _modbus_rtu_backend              modbuspp__modbus_rtu_backend
+#define _modbus_rtu_get_turnaround_delay modbuspp__modbus_rtu_get_turnaround_delay
 #define _modbus_tcp_backend              modbuspp__modbus_tcp_backend
 #define _modbus_tcp_pi_backend           modbuspp__modbus_tcp_pi_backend
 #define libmodbus_version_major          modbuspp_libmodbus_version_major
