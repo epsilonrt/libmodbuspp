@@ -23,7 +23,7 @@ set(tests test-api test-byte-order test-data test-json test-tcp-loopback test-tc
 if(UNIX)
   # They need pseudo-terminals
   list(APPEND tests test-rtu-multi-slaves test-rtu-silence test-rtu-shared-line test-rtu-recovery
-    test-rtu-broadcast)
+    test-rtu-broadcast test-rtu-late-response)
 endif()
 
 foreach(test ${tests})
