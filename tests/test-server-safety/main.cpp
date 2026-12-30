@@ -2,6 +2,7 @@
 // clients wait.
 // This test code is in the public domain.
 #include <modbuspp.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <stdexcept>
@@ -121,7 +122,7 @@ static void clients () {
       if (i + 1 < r.size()) {
         const auto start = Clock::now();
         CHECK (good.send (request (2, 6)) && good.receive() == response (2, 106));
-        longest = std::max (longest, since (start));
+        longest = (std::max) (longest, since (start));
       }
     }
     CHECK (slow.receive() == response (1, 105));
