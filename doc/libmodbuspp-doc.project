@@ -8,11 +8,8 @@
   <Description/>
   <Dependencies/>
   <VirtualDirectory Name="src">
-    <File Name="build_main_page.sh.in"/>
     <File Name="Doxyfile.in"/>
     <File Name="DoxygenLayout.xml"/>
-    <File Name="main_page_footer.dox"/>
-    <File Name="main_page_header.dox"/>
     <File Name="../README.md"/>
   </VirtualDirectory>
   <VirtualDirectory Name="resources">

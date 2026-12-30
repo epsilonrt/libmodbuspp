@@ -32,11 +32,12 @@ endif()
 if (MODBUSPP_WITH_DOXYGEN_DOC)
 
   find_package(Doxygen REQUIRED)
-  set(DOXYGEN_README ${PROJECT_SOURCE_DIR}/README.md)
   set(DOXYGEN_FILE ${CMAKE_BINARY_DIR}/Doxyfile)
-  set(DOXYGEN_MAINPAGE ${CMAKE_BINARY_DIR}/main_page.dox)
 
   set(DOXYGEN_INPUT_LIST 
+    ${PROJECT_SOURCE_DIR}/README.md
+    ${PROJECT_SOURCE_DIR}/doc/modbuspp_json.md
+    ${PROJECT_SOURCE_DIR}/doc/modbuspp_json_fr.md
     ${PROJECT_SOURCE_DIR}/include/modbuspp/bufferedslave.h
     ${PROJECT_SOURCE_DIR}/include/modbuspp/data.h
     ${PROJECT_SOURCE_DIR}/include/modbuspp/device.h
@@ -56,7 +57,7 @@ if (MODBUSPP_WITH_DOXYGEN_DOC)
     ${PROJECT_SOURCE_DIR}/include/modbuspp/timeout.h
     )
 
-  set(DOXYGEN_INPUT "${CMAKE_BINARY_DIR}/main_page.dox")
+  set(DOXYGEN_INPUT "")
   foreach(item ${DOXYGEN_INPUT_LIST})
     # get_filename_component(item_dir ${item} DIRECTORY)
     string(APPEND DOXYGEN_INPUT " ${item} ")
@@ -65,24 +66,16 @@ if (MODBUSPP_WITH_DOXYGEN_DOC)
   #message("DOXYGEN_INPUT=${DOXYGEN_INPUT}")
 
   configure_file(Doxyfile.in ${CMAKE_BINARY_DIR}/Doxyfile @ONLY)
-  configure_file(build_main_page.sh.in ${CMAKE_BINARY_DIR}/build_main_page.sh @ONLY)
-
-  add_custom_target(main_page.dox
-    COMMAND ${CMAKE_COMMAND} -E echo_append "Building API Documentation Main Page..."
-    COMMAND sh ${CMAKE_BINARY_DIR}/build_main_page.sh > /dev/null
-    COMMAND ${CMAKE_COMMAND} -E echo "Done."
-    DEPENDS main_page_header.dox main_page_footer.dox ${PROJECT_SOURCE_DIR}/README.md
-    )
 
   add_custom_target(html
     COMMAND ${CMAKE_COMMAND} -E echo_append "Building API Documentation..."
     COMMAND ${DOXYGEN_EXECUTABLE} ${DOXYGEN_FILE} > /dev/null
     COMMAND ${CMAKE_COMMAND} -E echo "Done."
-    DEPENDS main_page.dox DoxygenLayout.xml Doxyfile.in ${DOXYGEN_INPUT_LIST}
+    DEPENDS DoxygenLayout.xml Doxyfile.in ${DOXYGEN_INPUT_LIST}
     )
   
   add_custom_target(doc)
-  add_dependencies(doc main_page.dox html)
+  add_dependencies(doc html)
   
   #message("MODBUSPP_INSTALL_DOC_DIR=${MODBUSPP_INSTALL_DOC_DIR}")
   #message("INSTALL_DATA_DIR=${INSTALL_DATA_DIR}")

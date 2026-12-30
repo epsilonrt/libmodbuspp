@@ -1,0 +1,90 @@
+name: Documentation
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master, dev ]
+    paths:
+      - 'README.md'
+      - 'include/**'
+      - 'doc/**'
+      - '.github/scripts/check-docs'
+      - '.github/workflows/doxygen-gh-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Cancel redundant runs of the same pull request; never cancel a deployment
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-docs:
+    runs-on: ubuntu-latest
+
+    steps:
+    # The full history (with tags) is required: the version comes from 'git describe'
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Fetch the submodules
+      run: git submodule update --init --depth 1 3rdparty/json 3rdparty/libmodbus
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends doxygen graphviz
+
+    - name: Build the documentation
+      run: |
+        cmake -S . -B build -DMODBUSPP_WITH_DOXYGEN_DOC=ON
+        cmake --build build --target doc
+
+    - name: Check the links
+      run: .github/scripts/check-docs build/html
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: modbuspp_docs
+        path: build/html
+        retention-days: 7
+        if-no-files-found: error
+
+  # Publish on the gh-pages branch, served at https://epsilonrt.github.io/libmodbuspp/.
+  # The branch only holds the last version of the pages.
+  deploy-docs:
+    needs: build-docs
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: modbuspp_docs
+        path: html
+
+    - name: Publish
+      env:
+        TOKEN: ${{ github.token }}
+      run: |
+        cd html
+        # Without this file, GitHub ignores the pages whose name begins with _
+        touch .nojekyll
+        git init -q -b gh-pages
+        git add -A
+        git -c user.name='github-actions[bot]' \
+          -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+          commit -q -m "Documentation of $GITHUB_SHA"
+        auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+        git -c "http.extraheader=AUTHORIZATION: basic $auth" \
+          push -q --force "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" gh-pages
