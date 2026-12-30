@@ -161,8 +161,9 @@ class Program {
       wait();
 #else
       kill (pid, SIGTERM);
-      wait();
+      const int code = wait();
       expect ("Have a nice day");
+      CHECK (code == 0);
 #endif
     }
 
