@@ -183,15 +183,21 @@ namespace Modbus {
     if (!isRunning() && isOpen()) {
       PIMP_D (Server);
 
-      // A promise is only used once, and the server may run several times
-      d->stopDaemon = std::promise<void>();
-      // Fetch std::future object associated with promise
-      std::future<void> running = d->stopDaemon.get_future();
+      if (d->daemon.joinable()) {
 
+        d->daemon.join(); // a callback had called terminate()
+      }
       d->stopping = false;
+      d->running = true;
+      try {
 
-      // Starting Thread & move the future object in lambda function by reference
-      d->daemon = std::thread (&Private::loop, std::move (running), d);
+        d->daemon = std::thread (&Private::loop, d);
+      }
+      catch (...) {
+
+        d->running = false;
+        throw;
+      }
     }
     return isRunning();
   }
@@ -211,11 +217,10 @@ namespace Modbus {
       d->receiveTask = std::future<int>();
     }
 
-    if (isRunning()) {
+    // A callback cannot wait for its own thread: loop() returns after this
+    // callback, and the next call to terminate(), run() or open() joins it
+    if (d->daemonId != std::this_thread::get_id() && d->daemon.joinable()) {
 
-      // Set the value in promise
-      d->stopDaemon.set_value();
-      // Wait for thread to join
       d->daemon.join();
     }
   }
@@ -224,7 +229,7 @@ namespace Modbus {
   bool Server::isRunning() const {
     PIMP_D (const Server);
 
-    return d->daemon.joinable();
+    return d->running;
   }
 
   // ---------------------------------------------------------------------------
@@ -283,7 +288,7 @@ namespace Modbus {
   // ---------------------------------------------------------------------------
   Server::Private::Private (Server * q) :
     Device::Private (q), sock (-1), connected (0), next (0), maxClients (8), clientLost (false),
-    stopping (false), lost (false), req (0),
+    stopping (false), lost (false), req (0), daemonId (std::thread::id()), running (false),
     messageCB (0) {}
 
   // ---------------------------------------------------------------------------
@@ -307,6 +312,11 @@ namespace Modbus {
 
   // ---------------------------------------------------------------------------
   BufferedSlave * Server::Private::addSlave (int slaveAddr, Device * master) {
+
+    if (! backend) {
+
+      throw std::runtime_error ("Backend not set !");
+    }
 
     if (modbus_set_slave (ctx(), slaveAddr) != 0) {
       std::ostringstream oss;
@@ -334,6 +344,11 @@ namespace Modbus {
   bool Server::Private::open() {
     bool isOk = false;
 
+    if (daemonId != std::this_thread::get_id() && daemon.joinable()) {
+
+      daemon.join(); // a callback had called close()
+    }
+
     switch (backend->net()) {
 
       case Tcp:
@@ -349,6 +364,20 @@ namespace Modbus {
       default:
         break;
     }
+
+#ifndef _WIN32
+    if (isOk) {
+      const int fd = backend->net() == Tcp ? sock : modbus_get_socket (ctx());
+
+      if (fd >= FD_SETSIZE) {
+
+        // select() cannot wait for this descriptor, it would write out of its set
+        close();
+        errno = EMFILE;
+        isOk = false;
+      }
+    }
+#endif
 
     if (isOk && !req) {
       PIMP_Q (Server);
@@ -419,43 +448,18 @@ namespace Modbus {
       }
     }
     else if (rc > 0) {
-      int id = req->slave();
+      const auto it = slave.find (req->slave());
 
-      if (slave.count (id) > 0) {
+      if (it != slave.end()) {
 
-        if (modbus_set_slave (ctx(), id) == 0) {
-          int ret;
-          BufferedSlave * slv = slave[id].get();
-
-          if (slv->beforeReplyCallback()) {
-            ret = slv->beforeReplyCallback() (req.get(), q);
-            if (ret != 0) { // -1 error, 1 exit, 0 continue
-              return ret;
-            }
-          }
-
-          if (slv->device()) {
-
-            // There is a device behind this slave: it answers
-            rc = forward (slv->device(), rc);
-          }
-          else {
-
-            rc = modbus_reply (ctx(), req->adu(), rc, slv->map());
-          }
-
-          if (rc >= 0 && slv->afterReplyCallback()) {
-
-            ret = slv->afterReplyCallback() (req.get(), q);
-            if (ret != 0) { // -1 error, 1 exit, 0 continue
-              return ret;
-            }
-          }
-        }
-        rc = 0;
+        rc = reply (it->second.get(), rc);
       }
       else {
 
+        if (backend->net() == Rtu && req->slave() == Broadcast) {
+
+          broadcast (rc);
+        }
         if (messageCB) {
 
           rc = messageCB (req.get(), q);
@@ -463,6 +467,82 @@ namespace Modbus {
       }
     }
     return rc;
+  }
+
+  // ---------------------------------------------------------------------------
+  // The slave slv executes the current request, of length rc, and answers
+  // returns 0, or the value of the callback that stopped the processing
+  int Server::Private::reply (BufferedSlave * slv, int rc) {
+    PIMP_Q (Server);
+    const int id = req->slave();
+
+    if (modbus_set_slave (ctx(), id) == 0) {
+      int ret;
+
+      if (slv->beforeReplyCallback()) {
+
+        try {
+
+          ret = slv->beforeReplyCallback() (req.get(), q);
+        }
+        catch (...) {
+
+          // The client must not wait for a response that will never come
+          if (! (backend->net() == Rtu && id == Broadcast)) {
+
+            modbus_reply_exception (ctx(), req->adu(), MODBUS_EXCEPTION_SLAVE_OR_SERVER_FAILURE);
+          }
+          throw;
+        }
+        if (ret != 0 || !isOpen) { // -1 error, 1 exit, 0 continue
+          return ret;
+        }
+      }
+
+      if (slv->device()) {
+
+        // There is a device behind this slave: it answers
+        rc = forward (slv->device(), rc);
+      }
+      else {
+
+        rc = modbus_reply (ctx(), req->adu(), rc, slv->map());
+      }
+
+      if (rc >= 0 && slv->afterReplyCallback()) {
+
+        ret = slv->afterReplyCallback() (req.get(), q);
+        if (ret != 0) { // -1 error, 1 exit, 0 continue
+          return ret;
+        }
+      }
+    }
+    return 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // RTU: a write request to the address 0 is for all the slaves, without response.
+  // It is not forwarded to the slaves of the masters of a router.
+  void Server::Private::broadcast (int rc) {
+
+    switch (req->function()) {
+      case WriteSingleCoil:
+      case WriteSingleRegister:
+      case WriteMultipleCoils:
+      case WriteMultipleRegisters:
+      case MaskWriteRegister:
+        for (const auto & s : slave) {
+
+          if (! s.second->device()) {
+
+            reply (s.second.get(), rc);
+          }
+        }
+        break;
+
+      default: // nothing to do without response
+        break;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -615,16 +695,29 @@ namespace Modbus {
 
     modbus_get_indication_timeout (ctx(), &sec, &usec);
     const std::chrono::milliseconds idle (sec * 1000L + (usec + 999) / 1000);
+    modbus_get_byte_timeout (ctx(), &sec, &usec);
+    // Between two pieces of the same request
+    std::chrono::milliseconds pieces (sec * 1000L + (usec + 999) / 1000);
+    if (pieces.count() == 0) {
+
+      pieces = idle;
+    }
 
     while (!stopping) {
       fd_set rset;
       struct timeval tv;
       int highest = sock;
+      bool partial = false;
 
       FD_ZERO (&rset);
       FD_SET (sock, &rset);
       for (const auto & c : clients) {
 
+        if (c.received > 0) {
+
+          partial = true; // select() would return at once, until the end of its request
+          continue;
+        }
         FD_SET (c.sock, &rset);
         if (c.sock > highest) {
 
@@ -632,7 +725,7 @@ namespace Modbus {
         }
       }
       tv.tv_sec = 0;
-      tv.tv_usec = 50000;
+      tv.tv_usec = partial ? 5000 : 50000;
 
       int rc = ::select (highest + 1, &rset, NULL, NULL, &tv);
       if (rc < 0) {
@@ -651,7 +744,7 @@ namespace Modbus {
       std::vector<bool> waiting;
       for (const auto & c : clients) {
 
-        waiting.push_back (rc > 0 && FD_ISSET (c.sock, &rset));
+        waiting.push_back (c.received > 0 || (rc > 0 && FD_ISSET (c.sock, &rset)));
       }
 
       if (rc > 0 && FD_ISSET (sock, &rset)) {
@@ -665,6 +758,31 @@ namespace Modbus {
         const size_t i = (next + n) % clients.size();
 
         if (waiting[i]) {
+          Client & c = clients[i];
+          size_t received = 0;
+          const int state = frameState (c.sock, received);
+
+          if (state == 0) {
+
+            // The others do not wait for the end of this request
+            if (received != c.received) {
+
+              c.received = received;
+              c.last = now;
+            }
+            if (pieces.count() == 0 || now - c.last < pieces) {
+
+              continue;
+            }
+          }
+          if (state <= 0) {
+
+            dropClient (i);
+            clientLost = true;
+            errno = state ? EMBBADDATA : ETIMEDOUT;
+            return -1;
+          }
+
           fd_set wset;
 
           FD_ZERO (&wset);
@@ -673,7 +791,8 @@ namespace Modbus {
           tv.tv_usec = 0;
           if (::select (clients[i].sock + 1, NULL, &wset, NULL, &tv) == 1) {
 
-            clients[i].last = now;
+            c.last = now;
+            c.received = 0;
             next = i + 1;
             modbus_set_socket (ctx(), clients[i].sock);
             return 1;
@@ -692,6 +811,75 @@ namespace Modbus {
       }
     }
     return 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Looks at the bytes sent by a TCP client, without reading them.
+  // returns 1 if modbus_receive() can read a request without waiting, or if the
+  // client has left, 0 if the request is not complete, -1 if it is not valid
+  int Server::Private::frameState (int fd, size_t & received) const {
+    const size_t header = 7; // MBAP, with the slave address
+    uint8_t b[MODBUS_TCP_MAX_ADU_LENGTH];
+    const int rc = static_cast<int> (::recv (fd, reinterpret_cast<char *> (b), sizeof (b), MSG_PEEK));
+
+    received = rc > 0 ? rc : 0;
+    if (rc <= 0) {
+
+      return 1;
+    }
+    if (received < header) {
+
+      return 0;
+    }
+
+    const size_t length = (b[4] << 8) + b[5]; // from the slave address
+    if (length < 2 || length + 6 > sizeof (b)) {
+
+      return -1;
+    }
+    if (received < length + 6) {
+
+      return 0;
+    }
+
+    // libmodbus computes the length with the function: it must not read more
+    const uint8_t * pdu = &b[header];
+    size_t expected = 0; // bytes after the function code
+    if (pdu[0] <= WriteSingleRegister) {
+
+      expected = 4;
+    }
+    else if (pdu[0] == WriteMultipleCoils || pdu[0] == WriteMultipleRegisters) {
+
+      expected = 5;
+    }
+    else if (pdu[0] == MaskWriteRegister) {
+
+      expected = 6;
+    }
+    else if (pdu[0] == ReadWriteMultipleRegisters) {
+
+      expected = 9;
+    }
+    if (length - 2 >= expected && (expected == 5 || expected == 9)) {
+
+      expected += pdu[expected]; // byte count
+    }
+    return length - 2 >= expected ? 1 : -1;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Removes the end of the current request, if libmodbus has not read all of it:
+  // these bytes would be taken for the beginning of the next one
+  void Server::Private::skipExtraBytes (int received) {
+    const int length = 6 + (req->adu() [4] << 8) + req->adu() [5];
+
+    if (length > received && length <= MODBUS_TCP_MAX_ADU_LENGTH) {
+      char b[MODBUS_TCP_MAX_ADU_LENGTH];
+
+      // They have already arrived, see frameState()
+      ::recv (modbus_get_socket (ctx()), b, length - received, 0);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -730,7 +918,7 @@ namespace Modbus {
       }
       dropClient (oldest);
     }
-    clients.push_back ({ fd, std::chrono::steady_clock::now() });
+    clients.push_back ({ fd, std::chrono::steady_clock::now(), 0 });
     connected = clients.size();
     modbus_set_socket (ctx(), fd);
   }
@@ -787,6 +975,10 @@ namespace Modbus {
     rc = modbus_receive (d->ctx(), d->req->adu());
     if (rc > 0) {
 
+      if (d->backend->net() == Tcp) {
+
+        d->skipExtraBytes (rc);
+      }
       d->req->setAduSize (rc);
     }
     else if (rc < 0 && d->backend->net() == Tcp) {
@@ -803,21 +995,40 @@ namespace Modbus {
 
   // ---------------------------------------------------------------------------
   // static
-  void Server::Private::loop (std::future<void> run, Private * d) {
-    int rc = 0;
+  void Server::Private::loop (Private * d) {
 
-    // receive() waits for the next request, a pause is only needed after an error
-    // that could come back at once
-    while (run.wait_for (std::chrono::milliseconds (rc < 0 ? 100 : 0)) == std::future_status::timeout) {
+    d->daemonId = std::this_thread::get_id();
+    while (! d->stopping) {
 
-      rc = d->receive (d);
+      // receive() waits for the next request
+      int rc = d->receive (d);
       if (rc < 0 && (d->clientLost || !isLinkError (d->backend->net(), errno))) {
 
         rc = 0; // a client has left, or will repeat its damaged request
         d->clientLost = false;
       }
-      rc = d->task (rc);
+      try {
+
+        rc = d->task (rc);
+      }
+      catch (const std::exception & e) {
+
+        // An exception that leaves a thread stops the whole program
+        std::cerr << "libmodbuspp: exception in a server callback: " << e.what() << std::endl;
+        rc = 0;
+      }
+      catch (...) {
+
+        std::cerr << "libmodbuspp: exception in a server callback" << std::endl;
+        rc = 0;
+      }
+      if (rc < 0) {
+
+        d->pause (100); // an error that could come back at once
+      }
     }
+    d->daemonId = std::thread::id();
+    d->running = false; // the last access to d: another thread may start it again
   }
 
   // ---------------------------------------------------------------------------
@@ -831,20 +1042,16 @@ namespace Modbus {
     void setConfig (Server * srv, const nlohmann::json & j) {
 
       setConfig (reinterpret_cast<Device *> (srv), j);
-      if (j.contains ("max-clients")) {
 
-        srv->setMaxClients (j["max-clients"].get<int>());
+      int max;
+      if (get (j, "max-clients", max)) {
+
+        srv->setMaxClients (max);
       }
-      if (j.contains ("slaves")) {
+      forEach (j, "slaves", [srv] (const nlohmann::json & config) {
 
-        auto slaves = j["slaves"];
-        for (const auto & config : slaves) {
-
-          auto id = config["id"].get<int>();
-          BufferedSlave & slv = srv->addSlave (id);
-          setConfig (&slv, config);
-        }
-      }
+        setConfig (& srv->addSlave (get<int> (config, "id")), config);
+      });
     }
   }
 }

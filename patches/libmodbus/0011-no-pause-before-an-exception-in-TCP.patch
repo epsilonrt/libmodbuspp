@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Wed, 30 Dec 2026 20:00:00 +0100
+Subject: [PATCH] no pause before an exception in TCP
+
+Before the answer to an unsupported function, or to a wrong quantity,
+modbus_reply() slept during the response timeout (0.5 s) and flushed the link.
+In TCP, a server with several clients did not serve the others in the
+meantime, and the next requests of this client were lost. The length of a TCP
+request is known: the caller reads all of it, there is nothing to discard.
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+---
+ src/modbus.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/modbus.c b/src/modbus.c
+index e7b6d89..d712f24 100644
+--- a/src/modbus.c
++++ b/src/modbus.c
+@@ -10,6 +10,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: receive without a socket (RTU on Windows)
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: reopen a lost serial port
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: no pause before an exception in TCP
+  */
+ 
+ #include <errno.h>
+@@ -888,8 +889,9 @@ static int response_exception(modbus_t *ctx,
+         va_end(ap);
+     }
+ 
+-    /* Flush if required */
+-    if (to_flush) {
++    /* Flush if required. In TCP, the caller has read the whole request: there is
++       nothing to wait for, the other clients of the server would wait too. */
++    if (to_flush && ctx->backend->backend_type != _MODBUS_BACKEND_TYPE_TCP) {
+         _sleep_response_timeout(ctx);
+         modbus_flush(ctx);
+     }
+-- 
+2.47.3

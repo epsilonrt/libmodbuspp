@@ -19,6 +19,7 @@ libmodbus and these patches are published under the LGPL-2.1-or-later license.
 | 0008 | libmodbuspp | error codes of a Windows serial port |
 | 0009 | libmodbuspp | link recovery of a master whose serial port was unplugged |
 | 0010 | libmodbuspp | bytes received on a serial port before its opening: discarded |
+| 0011 | libmodbuspp | TCP servers: no pause of 0.5 s for all the clients before an exception |
 
 When a new version of libmodbus contains one of these changes, the patch no longer
 applies: remove it.
