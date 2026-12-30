@@ -18,6 +18,8 @@
 
 #ifndef __DOXYGEN__
 
+#include <cstddef>
+#include <cstdint>
 #include <algorithm>  // std::swap until C++11
 #include <utility>    // std::swap since C++11
 
@@ -40,11 +42,14 @@ T swapBytes (T input) { // swap bytes
  */
 template <typename T>
 T swapWords (T input) { // swap words
-  uint16_t * ptr = reinterpret_cast<uint16_t*> (&input);
+  // By bytes: an access to input as uint16_t is undefined, and wrong with GCC -O2
+  uint8_t * ptr = reinterpret_cast<uint8_t*> (&input);
+  const std::size_t nb = sizeof (T) / 2;
 
-  for (std::size_t i = 0; i < sizeof (T) / 4; ++i) {
+  for (std::size_t i = 0; i < nb / 2; ++i) {
 
-    std::swap (ptr[i], ptr[ (sizeof (T) / 2) - 1 - i ]);
+    std::swap (ptr[2 * i], ptr[2 * (nb - 1 - i)]);
+    std::swap (ptr[2 * i + 1], ptr[2 * (nb - 1 - i) + 1]);
   }
   return input;
 }
@@ -54,11 +59,12 @@ T swapWords (T input) { // swap words
  */
 template <typename T>
 T swapBytesInWords (T input) { // swap bytes in each words
-  uint16_t * ptr = reinterpret_cast<uint16_t*> (&input);
+  // By bytes: an access to input as uint16_t is undefined, and wrong with GCC -O2
+  uint8_t * ptr = reinterpret_cast<uint8_t*> (&input);
 
   for (std::size_t i = 0; i < sizeof (T) / 2; ++i) {
 
-    ptr[i] = swapBytes (ptr[i]);
+    std::swap (ptr[2 * i], ptr[2 * i + 1]);
   }
   return input;
 }
