@@ -43,6 +43,9 @@ jobs:
     - name: Fetch the submodules
       run: git submodule update --init --depth 1 3rdparty/json 3rdparty/libmodbus
 
+    - name: Install doxygen
+      run: brew install doxygen
+
     - name: Build and package
       run: .github/scripts/build-macos-package
 

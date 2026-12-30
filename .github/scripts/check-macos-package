@@ -28,6 +28,13 @@ for f in lib/libmodbuspp.{1.dylib,dylib,a} include/modbuspp.h include/modbuspp/l
   [ -e "$root/$f" ] || fail "missing $f"
 done
 
+# One manual page per class
+for class in BufferedSlave Data DataType Device Master Message NetLayer Request Response \
+    Router RtuLayer Server Slave SlaveReport TcpLayer Timeout; do
+  grep -q "^\.TH \"Modbus::$class[\"<]" "$root/share/man/man3/Modbus_$class.3" ||
+    fail "no manual page for Modbus::$class"
+done
+
 dylib=$root/lib/libmodbuspp.1.dylib
 for lib in "$dylib" "$root/lib/libmodbuspp.a"; do
   archs=$(lipo -archs "$lib" | tr ' ' '\n' | sort | xargs)

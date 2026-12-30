@@ -370,7 +370,8 @@ This repository provides libmodbuspp packages for Debian and Raspberry Pi OS: `a
 
 Each release provides `libmodbuspp_X.Y.Z_macos_universal.pkg`, for Intel and Apple
 Silicon Macs, macOS 11 or later. It installs in `/usr/local` the shared and static
-libraries, the headers and the files for CMake and pkg-config. Nothing else is needed.
+libraries, the headers, the files for CMake and pkg-config, and a manual page for each
+class (`man Modbus_Master`). Nothing else is needed.
 
 This package is neither signed nor notarized by Apple: macOS blocks it when it is
 opened from the Finder. Allow it in System Settings > Privacy & Security, or install it

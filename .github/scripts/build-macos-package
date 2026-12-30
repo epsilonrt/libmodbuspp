@@ -1,5 +1,6 @@
 #!/bin/bash
 # Build the macOS packages in build/, for Intel and Apple Silicon: build-macos-package
+# Needs doxygen, for the manual pages.
 set -euo pipefail
 # First macOS for Apple Silicon
 export MACOSX_DEPLOYMENT_TARGET=11.0
@@ -19,6 +20,12 @@ ctest --test-dir build --output-on-failure --parallel 4
 DESTDIR=$root cmake --install build
 # Used by the library, its license must come with the binaries
 cp 3rdparty/json/LICENSE.MIT "$root/usr/local/share/modbuspp/LICENSE.nlohmann-json"
+
+# The manual pages only: the HTML documentation is large
+cmake -S . -B build -DMODBUSPP_WITH_DOXYGEN_DOC=ON
+{ cat build/Doxyfile; echo GENERATE_HTML=NO; echo HAVE_DOT=NO; } | (cd build && doxygen -) >/dev/null
+mkdir -p "$root/usr/local/share/man/man3"
+cp build/man/man3/Modbus_*.3 "$root/usr/local/share/man/man3/"
 
 version=$(awk -F'"' '/set\(PACKAGE_VERSION / { print $2; exit }' build/modbuspp-config-version.cmake)
 name=libmodbuspp_${version}_macos_universal
