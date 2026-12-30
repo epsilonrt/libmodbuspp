@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Wed, 30 Dec 2026 21:58:43 +0100
+Subject: [PATCH] refuse a baud rate that the port cannot use
+
+The driver of a serial port may use another baud rate than the requested one,
+and without termios2, 9600 bauds were used instead of an unknown one. It was
+only reported in debug mode, and every request ended with a timeout.
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+---
+ src/modbus-rtu.c | 45 ++++++++++++++++++++++++++++++++-------------
+ 1 file changed, 32 insertions(+), 13 deletions(-)
+
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index b7d8936..42eea8e 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -13,6 +13,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: late response of an RTU slave
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: no response to a broadcast request
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: silence of 3.5 characters of 11 bits at least
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: refuse a baud rate that the port cannot use
+  */
+ 
+ #include <errno.h>
+@@ -805,7 +806,8 @@ static int _modbus_rtu_connect(modbus_t *ctx)
+ #else
+ 
+ #ifndef HAVE_STRUCT_TERMIOS2
+-static speed_t _get_termios_speed(int baud, int debug)
++/* Returns B0 if the system has no constant for this baud rate */
++static speed_t _get_termios_speed(int baud)
+ {
+     speed_t speed;
+ 
+@@ -908,10 +910,7 @@ static speed_t _get_termios_speed(int baud, int debug)
+         break;
+ #endif
+     default:
+-        speed = B9600;
+-        if (debug) {
+-            fprintf(stderr, "WARNING Unknown baud rate %d (B9600 used)\n", baud);
+-        }
++        speed = B0;
+     }
+ 
+     return speed;
+@@ -1001,7 +1000,16 @@ static int _modbus_rtu_connect(modbus_t *ctx)
+     if (9600 == B9600) {
+         speed = ctx_rtu->baud;
+     } else {
+-        speed = _get_termios_speed(ctx_rtu->baud, ctx->debug);
++        speed = _get_termios_speed(ctx_rtu->baud);
++        if (speed == B0) {
++            if (ctx->debug) {
++                fprintf(stderr, "ERROR Unknown baud rate %d\n", ctx_rtu->baud);
++            }
++            close(ctx->s);
++            ctx->s = -1;
++            errno = EINVAL;
++            return -1;
++        }
+     }
+ 
+     if ((cfsetispeed(&tios, speed) < 0) || (cfsetospeed(&tios, speed) < 0)) {
+@@ -1185,13 +1193,24 @@ static int _modbus_rtu_connect(modbus_t *ctx)
+         ctx->s = -1;
+         return -1;
+     }
+-    if (ctx->debug) {
+-        ioctl(ctx->s, TCGETS2, &tios);
+-        if (tios.c_ispeed != (unsigned int)ctx_rtu->baud) {
+-            fprintf(stderr,
+-                    "WARNING Failed to set baud rate %d (%d used)\n",
+-                    ctx_rtu->baud,
+-                    tios.c_ispeed);
++    /* The driver silently uses another baud rate if the port does not have this
++       one. A receiver only accepts an error of 2% (Modbus over serial line
++       specification V1.02, 3.2). */
++    if (ioctl(ctx->s, TCGETS2, &tios) == 0) {
++        const int64_t error = (int64_t) tios.c_ospeed - ctx_rtu->baud;
++
++        if ((error < 0 ? -error : error) * 50 > ctx_rtu->baud) {
++            if (ctx->debug) {
++                fprintf(stderr,
++                        "ERROR Failed to set baud rate %d (%u used)\n",
++                        ctx_rtu->baud,
++                        (unsigned int) tios.c_ospeed);
++            }
++            ioctl(ctx->s, TCSETS2, &ctx_rtu->old_tios);
++            close(ctx->s);
++            ctx->s = -1;
++            errno = EINVAL;
++            return -1;
+         }
+     }
+ #else
+-- 
+2.39.5
+
