@@ -192,26 +192,42 @@ namespace Modbus {
 
       /**
        * @brief Extracts the baudrate from a settings string.
-       * @return the baudrate found. if no value is found, returns the default
+       *
+       * The settings are the baudrate, the parity (N, E or O) and the number of
+       * stop bits (1 or 2), without any separator, e.g. 38400E1.
+       *
+       * The Modbus specification requires 11 bits per character in RTU, so 1 stop
+       * bit with a parity (E1, O1) and 2 stop bits without (N2). These are the
+       * default numbers of stop bits. The other ones (N1, E2, O2) do not follow
+       * the specification, but they are used if they are written, as some
+       * devices need them.
+       *
+       * @return the baudrate found. If there is none, returns the default
        * value, ie 19200.
+       * @throw std::invalid_argument if the settings are not valid, e.g. "abc" or
+       * "9600N3". If the serial port cannot use the baudrate, Device::open()
+       * fails, with errno equal to EINVAL.
        */
       static int baud (const std::string & settings);
 
       /**
        * @brief Extracts the parity from a settings string.
-       * @return the parity found. if no value is found, returns the default
-       * value, ie N (no parity, 2 stop bits).
+       * @return the parity found. If there is none, returns the default
+       * value, ie E, as the Modbus specification requires.
+       * @throw std::invalid_argument if the settings are not valid.
+       * @sa baud(const std::string &)
        */
       static char parity (const std::string & settings);
 
       /**
-       * @brief Return the stop bits from a settings string.
-       *
-       * @return the number returned is determined based on the parity found.
-       * If the parity is None, this function returns 2, otherwise returns 1.
+       * @brief Extracts the number of stop bits from a settings string.
+       * @return the number found. If there is none, returns the number required
+       * by the Modbus specification: 2 without parity, otherwise 1.
+       * @throw std::invalid_argument if the settings are not valid.
+       * @sa baud(const std::string &)
        */
       static int stop (const std::string & settings);
-      
+
       /**
        * @brief Performing Modbus CRC16 generation of the buffer @b buf
        */
