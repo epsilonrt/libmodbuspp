@@ -47,10 +47,14 @@ namespace Modbus {
 
       BufferedSlave * addSlave (int slaveAddr, Device * master);
 
-      static void loop (std::future<void> run, Private * d);
+      static void loop (Private * d);
       static int receive (Private * d);
       int waitReadable (int fd, long timeout_ms);
       int waitClient ();
+      bool isComplete (int fd, size_t & received) const;
+      void skipExtraBytes (int received);
+      void broadcast (int rc);
+      int reply (BufferedSlave * slv, int rc);
       void acceptClient (const std::vector<bool> & waiting);
       void dropClient (size_t index);
 
@@ -58,7 +62,8 @@ namespace Modbus {
       // the client being served.
       struct Client {
         int sock;
-        std::chrono::steady_clock::time_point last; // connection or last request
+        std::chrono::steady_clock::time_point last; // connection or last bytes
+        size_t received; // bytes of a request that is not complete yet
       };
       static const int MaxClientsLimit = 60; // 64 sockets in a fd_set on Windows
 
@@ -74,7 +79,8 @@ namespace Modbus {
       std::map <int, std::shared_ptr<BufferedSlave>> slave;
       std::future<int> receiveTask;
       std::thread daemon;
-      std::promise<void> stopDaemon;
+      std::atomic<std::thread::id> daemonId; // while daemon runs, set by itself
+      std::atomic<bool> running; // loop() has not returned yet
       Message::Callback messageCB;
 
       PIMP_DECLARE_PUBLIC (Server)

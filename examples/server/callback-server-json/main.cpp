@@ -66,15 +66,21 @@ int messageHandler (Message * req, Device * dev) {
 
     // get request parameters
     uint16_t N = req->quantity();
-    uint16_t index = req->startingAddress();
 
     // build response, see page 16 of MODBUS Application Protocol Specification
     Response rsp (*req); // uses copy constructor to keep transaction id
     rsp.setSize (1); // keep until function code
-    rsp.setByteCount (N * 2);
-    for (uint16_t i = 0; i < N; i++) {
+    if (N < 1 || N > 125) { // the request comes from the network: check it
 
-      rsp.setRegisterValue (index + i, dummy++);
+      rsp.setExceptionCode (IllegalDataValue);
+    }
+    else {
+
+      rsp.setByteCount (N * 2);
+      for (uint16_t i = 0; i < N; i++) { // from the first value of the response
+
+        rsp.setRegisterValue (i, dummy++);
+      }
     }
 
     return dev->sendRawMessage (rsp, true);

@@ -1,6 +1,6 @@
 # Format des fichiers JSON pour modbuspp
 
-modbusspp utilise le format JSON (JavaScript Object Notation) pour décrire les maîtres, les serveurs et les routeurs Modbus. Ce format est léger, facile à lire et à écrire, et largement utilisé pour l'échange de données. Il est basé sur une syntaxe simple qui permet de représenter des objets et des tableaux.
+modbuspp utilise le format JSON (JavaScript Object Notation) pour décrire les maîtres, les serveurs et les routeurs Modbus. Ce format est léger, facile à lire et à écrire, et largement utilisé pour l'échange de données. Il est basé sur une syntaxe simple qui permet de représenter des objets et des tableaux.
 
 Ces fichiers permettent la configuration d'un programme modbuspp, en l'adaptant à l'environnement matériel et aux besoins de l'utilisateur sans avoir à modifier le code source (et donc à recomplier), ou à passer des paramètres en ligne de commande.
 
@@ -24,7 +24,7 @@ Chaque objet peut contenir des propriétés qui seront ignorées par modbuspp, m
 A noter que pour comprendre la structure des objets JSON, il est utile de se référer à la documentation de modbuspp, qui décrit les classes et les fonctions associées. Les objets JSON sont utilisés pour configurer ces classes et leurs instances.
 
 
-Vous pouvez lire ce document dans sa version [en français](https://github.com/epsilonrt/libmodbuspp/blob/master/doc/modbuspp_json_fr.md)
+Vous pouvez lire ce document dans sa version [en anglais](https://github.com/epsilonrt/libmodbuspp/blob/master/doc/modbuspp_json.md)
 
 ## Device
 
@@ -56,7 +56,7 @@ Les champs `mode`, `connection`, `settings` sont obligatoires:
   - `rtu`: pour une liaison série Modbus RTU.  
   - `tcp`: pour une liaison TCP/IP Modbus TCP.
 - `connection`: Chemin de la connexion série, adresse IP (v4 ou v6) ou nom d'hôte pour TCP.  Pour un serveur TCP, on peut utiliser `*` pour écouter sur toutes les interfaces. Pour une connexion série, c'est généralement un chemin comme `/dev/ttyS1` ou `/dev/ttyUSB0`, `COM1`, etc.  
-- `settings`: Paramètres de la connexion série, par exemple `38400E1` pour 38400 bauds, 8 bits de données, pas de parité, 1 bit d'arrêt. Numéro de port pour TCP.  
+- `settings`: Paramètres de la connexion série, par exemple `38400E1` pour 38400 bauds, 8 bits de données, parité paire, 1 bit d'arrêt. `O1` correspond à la parité impaire, et `N2` à l'absence de parité avec 2 bits d'arrêt, comme l'exige la norme. Numéro de port, sous forme de chaîne, pour TCP.  
 
 La fonction liée à ces 3 champs est `Device::setBackend()`
 
@@ -66,10 +66,11 @@ Les autres champs sont optionnels, voici leur description :
 - `response-timeout`: Délai d'attente pour la réponse en millisecondes. La fonction liée est `Device::setResponseTimeout()`.  
 - `byte-timeout`: Délai d'attente pour chaque octet reçu en millisecondes. La fonction liée est `Device::setByteTimeout()`.
 - `rtu`: Objet pour les paramètres spécifiques au mode RTU.
-  - `mode`: Mode de la ligne RS485, peut être `rs485` ou `rs232`. La fonction liée est `Device::setSerialMode()`.
-  - `rts`: État de la ligne RTS, peut être `up` ou `down` ou `none`, par défaut `none`. La fonction liée est `Device::setRts()`.  
-  - `rts-delay`: Délai en millisecondes pour la ligne RTS. La fonction liée est `Device::setRtsDelay()`.  
-- `recovery-link`:  active la reconnection automatique en cas de perte de liaison. La fonction liée est `Device::setRecoveryLink()`.  
+  - `mode`: Mode de la ligne série, peut être `rs485` ou `rs232`. **`rs485` n'a pas d'effet dans ce fichier pour l'instant** : le pilote du port ne l'accepte qu'une fois le port ouvert, il faut appeler `RtuLayer::setSerialMode()` après `open()`. La plupart des adaptateurs USB-RS485 n'en ont pas besoin.
+  - `rts`: État de la ligne RTS, peut être `up` ou `down` ou `none`, par défaut `none`. La fonction liée est `RtuLayer::setRts()`.  
+  - `rts-delay`: Délai en **microsecondes** pour la ligne RTS, par défaut la durée d'un caractère. La fonction liée est `RtuLayer::setRtsDelay()`.  
+- `recovery-link`: active la reconnexion automatique en cas de perte de liaison. Un maître répète alors sa requête jusqu'à ce qu'elle réussisse : ses fonctions ne rendent pas la main tant que la liaison est perdue. La fonction liée est `Device::setRecoveryLink()`.  
+- `max-clients`: Serveur ou routeur en TCP seulement : nombre maximal de clients connectés en même temps, de 1 à 60, 8 par défaut. La fonction liée est `Server::setMaxClients()`.  
 
 ## Master
 
@@ -110,7 +111,7 @@ Un maître est un Device qui envoie des requêtes Modbus à un ou plusieurs escl
 
 Dans cet exemple, le maître est configuré pour communiquer avec quatre esclaves ayant les identifiants 32, 33, 34 et 35. La fonction liée à ces champs est `Master::addSlave()`.
 
-Chaque objet dans le tableau `slaves` représente un esclave Modbus qui est identifié par son `id` (entre 1 et 247). Il est possible d'ajouter une propriété `pdu-adressing` pour spécifier le mode d'adressage PDU (adressage données commençant à 0) . La fonction liée est `Master::setPduAddressing()`.
+Chaque objet dans le tableau `slaves` représente un esclave Modbus qui est identifié par son `id` (entre 1 et 247). Il est possible d'ajouter une propriété `pdu-adressing` pour spécifier le mode d'adressage PDU (adressage données commençant à 0) . La fonction liée est `Slave::setPduAddressing()`.
 
 Un maître n'a rien d'autre à configurer que la liaison Modbus, et la liste des esclaves avec lesquels il communique. Il n'a rien d'autres à connaitre que l'identifiant de chaque esclave, et éventuellement le mode d'adressage PDU. Il n'y a pas de configuration pour les tables de données, car un maître ne gère pas les données, il se contente de les lire ou de les écrire dans les esclaves.
 
@@ -169,15 +170,16 @@ Voici un exemple de serveur Modbus TCP avec un esclave :
 La première partie du fichier reprend les champs décrits dans Device. Ces paramètres sont suivis par un tableau `slaves` qui contient les esclaves implémentés par le serveur. Ici, nous en voyons un seul avec l'identifiant `10`. Celui-ci est configuré pour implémenter quatre tables de données : `holding-register`, `input-register`, `coil` et `discrete-input`. Ces tables sont décrites par des objets dans le tableau `blocks`, chacun ayant les champs suivants :  
 
 - `table`: Le type de données de la table, qui peut être `holding-register`, `input-register`, `coil` ou `discrete-input`. **Ce champ est obligatoire pour toutes les tables**. 
-- `quantity`: Le nombre d'éléments dans la table, c'est-à-dire le nombre de registres, d'entrées, de bobines ou d'entrées discrètes. **Ce champ est obligatoire pour toutes les tables**.  
-- `starting-address`: L'adresse de départ pour les registres, uniquement pour les tables `holding-register` et `input-register`. Si non spécifié, l'adresse de départ est 1 (0 si l'esclave est en mode PDU). 
+- `quantity`: Le nombre d'éléments dans la table, c'est-à-dire le nombre de valeurs du type `data-type`, de bobines ou d'entrées discrètes. **Ce champ est obligatoire pour toutes les tables**.  
+- `starting-address`: L'adresse du premier élément de la table. Si non spécifié, l'adresse de départ est 1 (0 si l'esclave est en mode PDU). 
 - `data-type`: Le type de données pour les registres, peut être `uint16`, `uint32`, `uint64`, `int16`, `int32`, `int64`, `float`, `double` et `longdouble`. C'est la classe modèle `Data` qui gère ces types de données. A noter que ces types stockent uniquement des valeurs numériques dont la taille minimale est de 2 octets. Par défaut, le type de données est `uint16`.  
 - `endian`: L'endianness des données pour les registres, peut être `abcd`, `cdab`, `badc` et `dcba`. La valeur par défaut est `abcd`.  La fonction liée est `Data::setEndianness()`.  
-- `values`: Un tableau de valeurs initiales pour la table. Les valeurs peuvent être des entiers, des flottants pour les registres `holding-register` et `input-register`. Pour les tables `coil` et `discrete-input`, les valeurs peuvent être des booléens (`true` ou `false`) ou des entiers (`0` ou `1`) ou des valeurs hexadécimales (ex: `0x5A`). 
+- `values`: Un tableau de valeurs initiales pour la table. Pour les tables `holding-register` et `input-register`, ce sont des entiers, ou des flottants si `data-type` est un type flottant. Une valeur hexadécimale doit être une chaîne (ex: `"0x5A"`). Pour les tables `coil` et `discrete-input`, ce sont des booléens (`true` ou `false`), des entiers (`0` ou `1`), ou des chaînes qui donnent chacune 8 bits, en commençant par le poids faible (ex: `"0x5A"`).  
+- `values-address`: L'adresse du premier élément de `values`. Si non spécifié, c'est celle du premier élément de la table.  
 
-Il doit y avoir **au moins un élément dans le tableau `blocks`**, et chaque bloc doit avoir au moins les champs `table` et `quantity`. Les autres champs sont optionnels.
+Chaque bloc doit avoir au moins les champs `table` et `quantity`. Les autres champs sont optionnels.
 
-La description des esclaves implémentés est bien plus complète que pour un maître, car un serveur peut implémenter plusieurs tables de données. La fonction liée à ces champs est `Server::addSlave()` pour ajouter un esclave, et `BufferedSlave::addBlock()` pour ajouter une table de données à un esclave.
+La description des esclaves implémentés est bien plus complète que pour un maître, car un serveur peut implémenter plusieurs tables de données. La fonction liée à ces champs est `Server::addSlave()` pour ajouter un esclave, et `BufferedSlave::setBlock()` pour ajouter une table de données à un esclave.
 
 ## Router
 
@@ -185,7 +187,7 @@ Un routeur est un Device qui permet d'implémenter plusieurs maîtres reliés à
 
 Un routeur dispose au moins de 2 connexions : une connexion vers l'extérieur sur laquelle le routeur écoute les requêtes des maîtres (équivalent au port WAN des routeurs TCP), et une connexion vers l'intérieur sur laquelle il communique comme un maître avec un ou plusieurs esclaves (équivalent au port LAN des routeurs TCP).  On peut y ajouter d'autres connexions intérieures.
 
-Afin de pouvoir gérer les requêtes effectuées depuis l'extérieur, et évenuellement indiquer au maître distant que tel registre n'est pas accessible, le routeur doit connaître la carte mémoire de chaque esclaves qu'il gère. Il doit donc savoir quels sont les esclaves qui lui sont connectés, et quels sont les registres, entrées, bobines et entrées discrètes que ses esclaves gèrent.
+Le routeur doit savoir quels sont les esclaves qui lui sont connectés : il ne répond pas aux requêtes destinées aux autres. Il n'a pas besoin de connaître leurs registres, entrées, bobines et entrées discrètes : il transmet les requêtes telles quelles.
 
 Voici un exemple de routeur Modbus qui dispose de trois connexions : une connexion TCP vers l'extérieur, et deux connexions série vers l'intérieur:  
 
@@ -262,7 +264,25 @@ Voici un exemple de routeur Modbus qui dispose de trois connexions : une connexi
 ```
 
 La première partie du fichier reprend les champs décrits dans Device et correspond à la configuration de la connexion vers l'extérieur.  
-Viens ensuite un tableau `masters` qui contient connexions vers l'intérieur, chaque objet dans le tableau représente un maître Modbus qui est identifié par son `name` (chaîne de caractères). **Le champs `name` est obligatoire pour identifier chaque maître***.
+Viens ensuite un tableau `masters` qui contient connexions vers l'intérieur, chaque objet dans le tableau représente un maître Modbus qui est identifié par son `name` (chaîne de caractères). **Le champs `name` est obligatoire pour identifier chaque maître**.
 
-Chaque objet dans le tableau `masters` contient une description de la connexion vers l'intérieur (syntaxe identique à celle d'un Device), ainsi qu'un tableau `slaves` qui contient les esclaves connectés à ce maître. Chaque esclave est décrit par un objet dans le tableau `slaves` avec une syntaxe identique à celle d'un serveur (et non d'un maître, car comme indiqué précédement, le serveur connecté à l'extérieur a besoin de connaitre le mapping complet).
+Chaque objet dans le tableau `masters` contient une description de la connexion vers l'intérieur (syntaxe identique à celle d'un Device), ainsi qu'un tableau `slaves` qui contient les esclaves connectés à ce maître. Chaque esclave est décrit par un objet dans le tableau `slaves` avec une syntaxe identique à celle d'un serveur.
 
+Pour un esclave d'un maître, le tableau `blocks` n'est pas utilisé et peut être omis : le routeur transmet les requêtes telles quelles, et c'est l'esclave qui refuse les adresses qu'il n'a pas.
+
+## Erreurs
+
+Un fichier qui contient une erreur est refusé : le constructeur, ou `setConfig()`, lève une exception `std::invalid_argument`, dont le message donne l'emplacement de l'erreur. Par exemple, pour `"table": "holding-registers"` dans le premier bloc du premier esclave :
+
+```
+server.json: slaves[0]: blocks[0]: invalid value "holding-registers" for "table", expected: discrete-input, coil, input-register, holding-register
+```
+
+Sont des erreurs :
+
+- un champ obligatoire absent, ou l'absence de l'objet dont le nom est donné au programme,
+- un nom inconnu (ils sont en minuscules), ou une valeur d'un autre type,
+- une valeur que son type ne peut pas contenir, comme `70000` ou `1.5` pour un `uint16`,
+- plus de valeurs que d'éléments dans le bloc.
+
+Les champs inconnus de modbuspp sont ignorés : vérifiez leur orthographe s'ils semblent sans effet.

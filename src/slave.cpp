@@ -307,13 +307,12 @@ namespace Modbus {
     // -------------------------------------------------------------------------
     void setConfig (Slave * s, const nlohmann::json & j) {
 
-      auto i = j["id"].get<int>();
-      s->setNumber (i);
+      s->setNumber (get<int> (j, "id"));
 
-      if (j.contains ("pdu-adressing")) {
+      bool pdu;
+      if (get (j, "pdu-adressing", pdu)) {
 
-        auto b = j["pdu-adressing"].get<bool>();
-        s->setPduAddressing (b);
+        s->setPduAddressing (pdu);
       }
     }
   }

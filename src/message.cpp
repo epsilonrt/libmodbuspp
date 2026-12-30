@@ -15,9 +15,11 @@
  * along with the libmodbuspp Library; if not, see <http://www.gnu.org/licenses/>.
  */
 #include "modbuspp-prefix.h"
+#include <algorithm>
 #include <iomanip>
 #include <sstream>
 #include <cstring>
+#include <stdexcept>
 #include <modbuspp/device.h>
 #include <modbuspp/rtulayer.h>
 #include <modbuspp/tcplayer.h>
@@ -114,7 +116,8 @@ namespace Modbus {
   // ---------------------------------------------------------------------------
   bool Message::operator== (const Message & other) {
 
-    return other.adu() == adu();
+    return other.net() == net() && other.aduSize() == aduSize() &&
+           std::equal (adu(), adu() + aduSize(), other.adu());
   }
 
   // ---------------------------------------------------------------------------
@@ -158,14 +161,14 @@ namespace Modbus {
   uint8_t Message::byte (int i) const {
     PIMP_D (const Message);
 
-    return d->adu[d->pduBegin + i];
+    return d->adu.at (d->pduBegin + i);
   }
 
   // ---------------------------------------------------------------------------
   uint16_t Message::word (int i) const {
     PIMP_D (const Message);
 
-    return (d->adu[d->pduBegin + i] << 8) + d->adu[d->pduBegin + i + 1];
+    return (d->adu.at (d->pduBegin + i) << 8) + d->adu.at (d->pduBegin + i + 1);
   }
 
   // ---------------------------------------------------------------------------
@@ -173,8 +176,9 @@ namespace Modbus {
     PIMP_D (Message);
     size_t index = d->pduBegin + pduOffset;
 
-    d->adu[index++] = value >> 8;
-    d->adu[index++] = value & 0xFF;
+    d->adu.at (index + 1) = value & 0xFF; // first, so that nothing changes if it throws
+    d->adu.at (index) = value >> 8;
+    index += 2;
     d->aduSize = std::max (d->aduSize, index);
   }
 
@@ -183,7 +187,7 @@ namespace Modbus {
     PIMP_D (Message);
     size_t index = d->pduBegin + pduOffset;
 
-    d->adu[index++] = value;
+    d->adu.at (index++) = value;
     d->aduSize = std::max (d->aduSize, index);
   }
 
@@ -277,17 +281,14 @@ namespace Modbus {
   void Message::setPdu (const uint8_t * data, size_t len) {
     PIMP_D (Message);
 
-    memcpy (pdu(), data, len);
-    setSize (len);
+    setSize (len); // throws if data is too long
+    memmove (pdu(), data, len);
   }
 
   // ---------------------------------------------------------------------------
   void Message::setPdu (const Message & src) {
-    PIMP_D (Message);
-    auto it = src.d_func()->adu.cbegin() + src.aduHeaderLength();
 
-    std::copy (it, it + src.size(), d->adu.begin() + d->pduBegin);
-    setSize (src.size());
+    setPdu (src.pdu(), src.size());
   }
 
   // ---------------------------------------------------------------------------
@@ -308,14 +309,14 @@ namespace Modbus {
   uint8_t Message::pdu (uint16_t i) const {
     PIMP_D (const Message);
 
-    return d->adu[d->pduBegin + i];
+    return d->adu.at (d->pduBegin + i);
   }
 
   // ---------------------------------------------------------------------------
   void Message::setSize (size_t size) {
     PIMP_D (Message);
 
-    d->aduSize = d->pduBegin + size;
+    setAduSize (d->pduBegin + size);
   }
 
   // ---------------------------------------------------------------------------
@@ -332,7 +333,7 @@ namespace Modbus {
 
       throw std::domain_error ("Unable to return CRC if backend is not RTU !");
     }
-    if (aduSize() >= 4) {
+    if (aduSize() < 4) {
 
       throw std::invalid_argument ("Unable to return CRC if ADU size less than 4 !");
     }
@@ -343,6 +344,10 @@ namespace Modbus {
   void Message::setAduSize (size_t size) {
     PIMP_D (Message);
 
+    if (size > d->adu.size()) {
+
+      throw std::length_error ("Message too long !");
+    }
     d->aduSize = size;
   }
 
@@ -466,7 +471,13 @@ namespace Modbus {
   Message::Private::Private (Message * q, NetLayer * b, const std::vector<uint8_t> & m) :
     Private (q, b) {
 
-    adu = m;
+    // The buffer keeps at least its full size: the message may be completed, or
+    // receive a longer response
+    if (m.size() > adu.size()) {
+
+      adu.resize (m.size());
+    }
+    std::copy (m.begin(), m.end(), adu.begin());
     aduSize = m.size();
   }
 
@@ -512,7 +523,13 @@ namespace Modbus {
   Message::Private::Private (Message * q, Net n, const std::vector<uint8_t> & m) :
     Private (q, n) {
 
-    adu = m;
+    // The buffer keeps at least its full size: the message may be completed, or
+    // receive a longer response
+    if (m.size() > adu.size()) {
+
+      adu.resize (m.size());
+    }
+    std::copy (m.begin(), m.end(), adu.begin());
     aduSize = m.size();
   }
 

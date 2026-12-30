@@ -16,6 +16,15 @@
  */
 #pragma once
 
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
 #include <nlohmann/json.hpp>
 #include <modbuspp/data.h>
 #include <modbuspp/bufferedslave.h>
@@ -27,130 +36,272 @@ namespace Modbus {
   class Server;
   class Router;
 
-  NLOHMANN_JSON_SERIALIZE_ENUM (Table, {
-    {DiscreteInput, "discrete-input"},
-    {Coil, "coil"},
-    {InputRegister, "input-register"},
-    {HoldingRegister, "holding-register"},
-  })
-
-  NLOHMANN_JSON_SERIALIZE_ENUM (Net, {
-    {Rtu, "rtu"},
-    {Tcp, "tcp"},
-    {NoNet, nullptr},
-  })
-  
-  NLOHMANN_JSON_SERIALIZE_ENUM (SerialMode, {
-    {Rs232, "rs232"},
-    {Rs485, "rs485"},
-    {UnknownMode, nullptr},
-  })
-  
-  NLOHMANN_JSON_SERIALIZE_ENUM (SerialRts, {
-    {RtsNone, "none"},
-    {RtsUp, "up"},
-    {RtsDown, "down"},
-    {UnknownRts, nullptr},
-  })
-
-  NLOHMANN_JSON_SERIALIZE_ENUM (DataEnum, {
-    {Uint16, "uint16"},
-    {Uint32, "uint32"},
-    {Uint64, "uint64"},
-    {Int16, "int16"},
-    {Int32, "int32"},
-    {Int64, "int64"},
-    {Float, "float"},
-    {Double, "double"},
-    {LongDouble, "longdouble"},
-  })
-
-  NLOHMANN_JSON_SERIALIZE_ENUM (Endian, {
-    {EndianBigBig, "abcd"},
-    {EndianBigLittle, "cdab"},
-    {EndianLittleBig, "badc"},
-    {EndianLittleLittle, "dcba"},
-  })
-
+  // A mistake in a JSON file is refused with a std::invalid_argument exception,
+  // whose message gives the place and the wrong value. Nothing is replaced by a
+  // default value without a word.
   namespace Json {
     void setConfig (Slave * s, const nlohmann::json & config);
     void setConfig (BufferedSlave * s, const nlohmann::json & config);
     void setConfig (Device * s, const nlohmann::json & config);
     void setConfig (Master * s, const nlohmann::json & config);
-    
+
     void setConfig (Server * s, const nlohmann::json & config);
     void setConfig (Router * s, const nlohmann::json & config);
 
-    int writeBits (BufferedSlave * s, const nlohmann::json & block);
-    int getBitValues (std::vector<uint8_t> & data, int nmemb, const nlohmann::json & values);
-    int writeRegisters (BufferedSlave * s, const nlohmann::json & block);
+    void writeBits (BufferedSlave * s, const nlohmann::json & block, int addr, int nmemb);
+    void getBitValues (std::vector<uint8_t> & data, int nmemb, const nlohmann::json & values);
+    void writeRegisters (BufferedSlave * s, const nlohmann::json & block, int addr);
+
+    // -------------------------------------------------------------------------
+    // Names of the values of each enumeration
+    template <typename E> using Names = std::vector<std::pair<std::string, E>>;
+
+    inline Names<Table> names (Table) {
+      return { {"discrete-input", DiscreteInput}, {"coil", Coil},
+        {"input-register", InputRegister}, {"holding-register", HoldingRegister}
+      };
+    }
+    inline Names<Net> names (Net) {
+      return { {"rtu", Rtu}, {"tcp", Tcp} };
+    }
+    inline Names<SerialMode> names (SerialMode) {
+      return { {"rs232", Rs232}, {"rs485", Rs485} };
+    }
+    inline Names<SerialRts> names (SerialRts) {
+      return { {"none", RtsNone}, {"up", RtsUp}, {"down", RtsDown} };
+    }
+    inline Names<DataEnum> names (DataEnum) {
+      return { {"uint16", Uint16}, {"uint32", Uint32}, {"uint64", Uint64},
+        {"int16", Int16}, {"int32", Int32}, {"int64", Int64},
+        {"float", Float}, {"double", Double}, {"longdouble", LongDouble}
+      };
+    }
+    inline Names<Endian> names (Endian) {
+      return { {"abcd", EndianBigBig}, {"cdab", EndianBigLittle},
+        {"badc", EndianLittleBig}, {"dcba", EndianLittleLittle}
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // read() converts a JSON value, or throws std::invalid_argument
+    inline void read (const nlohmann::json & j, std::string & v) {
+
+      if (! j.is_string()) {
+
+        throw std::invalid_argument ("a string is expected");
+      }
+      v = j.get<std::string>();
+    }
+
+    inline void read (const nlohmann::json & j, bool & v) {
+
+      if (! j.is_boolean()) {
+
+        throw std::invalid_argument ("true or false is expected");
+      }
+      v = j.get<bool>();
+    }
+
+    template <typename E>
+    typename std::enable_if<std::is_enum<E>::value>::type
+    read (const nlohmann::json & j, E & v) {
+      std::string expected;
+
+      for (const auto & n : names (E())) {
+
+        if (j.is_string() && j.get<std::string>() == n.first) {
+
+          v = n.second;
+          return;
+        }
+        expected += (expected.empty() ? "" : ", ") + n.first;
+      }
+      throw std::invalid_argument ("expected: " + expected);
+    }
+
+    // Integers: the numbers that T cannot hold are refused
+    template <typename T>
+    typename std::enable_if<std::is_integral<T>::value>::type
+    read (const nlohmann::json & j, T & v) {
+      const T min = std::numeric_limits<T>::lowest();
+      const T max = (std::numeric_limits<T>::max)();
+      bool ok = false;
+
+      if (j.is_number_unsigned()) {
+        const auto u = j.get<std::uint64_t>();
+
+        ok = u <= static_cast<std::uint64_t> (max);
+        v = static_cast<T> (u);
+      }
+      else if (j.is_number_integer()) { // negative, or it would be unsigned
+        const auto i = j.get<std::int64_t>();
+
+        ok = i < 0 ? std::is_signed<T>::value && i >= static_cast<std::int64_t> (min) :
+             static_cast<std::uint64_t> (i) <= static_cast<std::uint64_t> (max);
+        v = static_cast<T> (i);
+      }
+      else if (j.is_number_float()) { // 25.0 is an integer, but not 25.5
+        const auto d = j.get<double>();
+
+        ok = d >= static_cast<double> (min) &&
+             d < std::ldexp (1.0, std::numeric_limits<T>::digits) && std::floor (d) == d;
+        if (ok) {
+
+          v = static_cast<T> (d);
+        }
+      }
+      else if (j.is_boolean()) {
+
+        ok = true;
+        v = j.get<bool>() ? 1 : 0;
+      }
+      if (! ok) {
+        std::ostringstream oss;
+
+        oss << "an integer between " << +min << " and " << +max << " is expected";
+        throw std::invalid_argument (oss.str());
+      }
+    }
+
+    template <typename T>
+    typename std::enable_if<std::is_floating_point<T>::value>::type
+    read (const nlohmann::json & j, T & v) {
+
+      if (! j.is_number()) {
+
+        throw std::invalid_argument ("a number is expected");
+      }
+      const auto d = j.get<double>();
+      // also for the platforms where long double is a double
+      if (std::fabs (static_cast<long double> (d)) > (std::numeric_limits<T>::max)()) {
+
+        throw std::invalid_argument ("too big for this data type");
+      }
+      v = static_cast<T> (d);
+    }
+
+    // -------------------------------------------------------------------------
+    // Gives to v the value of a key. Returns false if this key does not exist.
+    template <typename T>
+    bool get (const nlohmann::json & j, const char * key, T & v) {
+      const auto it = j.find (key);
+
+      if (it == j.end()) {
+
+        return false;
+      }
+      try {
+
+        read (*it, v);
+      }
+      catch (const std::invalid_argument & e) {
+
+        throw std::invalid_argument ("invalid value " + it->dump() + " for \"" + key + "\", " +
+                                     e.what());
+      }
+      return true;
+    }
+
+    // -------------------------------------------------------------------------
+    // Returns the value of a mandatory key
+    template <typename T>
+    T get (const nlohmann::json & j, const char * key) {
+      T v = T();
+
+      if (! get (j, key, v)) {
+
+        throw std::invalid_argument ("\"" + std::string (key) + "\" is missing");
+      }
+      return v;
+    }
+
+    // -------------------------------------------------------------------------
+    // Calls f for each element of the array of a key, if this key exists.
+    // The place of the element is added to the error messages.
+    template <typename F>
+    void forEach (const nlohmann::json & j, const char * key, F f) {
+      const auto it = j.find (key);
+
+      if (it == j.end()) {
+
+        return;
+      }
+      if (! it->is_array()) {
+
+        throw std::invalid_argument ("\"" + std::string (key) + "\" must be an array");
+      }
+      for (std::size_t i = 0; i < it->size(); i++) {
+
+        try {
+
+          f ((*it) [i]);
+        }
+        catch (const std::invalid_argument & e) {
+
+          throw std::invalid_argument (std::string (key) + "[" + std::to_string (i) + "]: " +
+                                       e.what());
+        }
+      }
+    }
 
     //--------------------------------------------------------------------------
+    // A value of a block of registers: a number, or a string for the hexadecimal ones
     template <typename T>
-    int getDataValues (std::vector<Data<T>> & data, Endian endian,
-                       const nlohmann::json & values) {
+    T dataValue (const nlohmann::json & j) {
+      T v = T();
 
-      for (const auto & v : values) {
-        Data<T> d;
-        d.setEndianness (endian);
+      if (j.is_string()) {
+        const auto str = j.get<std::string>();
 
-        if (v.is_string()) {
-          auto s = v.get<std::string>();
+        try {
 
-          try {
-
-            strToT (d.value(), s);
-          }
-          catch (...) {
-
-            d = 0;
-          }
+          strToT (v, str);
         }
-        else {
+        catch (const std::logic_error &) { // std::invalid_argument, std::out_of_range
 
-          auto t = v.get<T>();
-          d = t;
+          throw std::invalid_argument ("invalid value " + j.dump() + " for this data type");
         }
-        data.push_back (d);
       }
-      return data.size();
+      else {
+
+        try {
+
+          read (j, v);
+        }
+        catch (const std::invalid_argument & e) {
+
+          throw std::invalid_argument ("invalid value " + j.dump() + ", " + e.what());
+        }
+      }
+      return v;
     }
 
     //--------------------------------------------------------------------------
     template <typename T>
-    int writeRegisters (BufferedSlave * s, const nlohmann::json & block) {
-      const auto & values = block["values"];
-      auto nmemb = block["quantity"].get<int>(); // mandatory
+    void writeRegisters (BufferedSlave * s, const nlohmann::json & block, int addr) {
+      const auto table = get<Table> (block, "table");
+      Endian endian = EndianBig;
+      std::vector<uint16_t> regs;
 
-      if (values.is_array() && values.size() > 0 && nmemb > 0) {
-        std::vector<Data<T>> vect;
-        Endian endian = EndianBig;
+      get (block, "endian", endian);
+      forEach (block, "values", [&] (const nlohmann::json & j) {
+        Data<T> d (dataValue<T> (j));
 
-        if (block.contains ("endian")) {
+        d.setEndianness (endian);
+        for (const auto & r : d.registers()) {
 
-          block["endian"].get_to (endian);
+          regs.push_back (r);
         }
+      });
+      if (! regs.empty()) {
+        const int nb = static_cast<int> (regs.size());
 
-        if (getDataValues (vect, endian, values) > 0) {
-          auto table = block["table"].get<Table>(); // mandatory
-          int addr = s->dataAddress (0);
+        if ( (table == HoldingRegister ? s->writeRegisters (addr, regs.data(), nb) :
+              s->writeInputRegisters (addr, regs.data(), nb)) != nb) {
 
-          if (block.contains ("values-address")) {
-
-            block["values-address"].get_to (addr);
-          }
-
-          if (table == HoldingRegister) {
-
-            return s->writeRegisters (addr, vect.data(), vect.size());
-          }
-          else {
-
-            return s->writeInputRegisters (addr, vect.data(), vect.size());
-          }
+          throw std::invalid_argument ("the block is too small for its \"values\"");
         }
       }
-      return 0;
     }
   }
 }
