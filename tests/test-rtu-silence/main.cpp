@@ -202,6 +202,7 @@ static void staleRequest () {
 int main () {
   struct { const char * settings; long min; } lines[] = {
     { "9600E1", 4010 }, // 3.5 characters of 11 bits
+    { "9600N1", 4010 }, // also 11 bits, as the specification requires
     { "19200E1", 2005 },
     { "38400E1", 1750 }, // fixed above 19200
     { "115200N2", 1750 }

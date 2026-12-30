@@ -22,6 +22,7 @@ libmodbus and these patches are published under the LGPL-2.1-or-later license.
 | 0011 | libmodbuspp | TCP servers: no pause of 0.5 s for all the clients before an exception |
 | 0012 | libmodbuspp | RTU masters: a response received after the timeout is discarded, not taken for that of the next request |
 | 0013 | libmodbuspp | RTU masters: a broadcast request succeeds without waiting for a response |
+| 0014 | libmodbuspp | silence between two RTU frames computed with 11 bits per character at least, even with 8N1 |
 
 When a new version of libmodbus contains one of these changes, the patch no longer
 applies: remove it.

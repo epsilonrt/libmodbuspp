@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@gmail.com>
+Date: Wed, 30 Dec 2026 21:46:08 +0100
+Subject: [PATCH] compute the silence between RTU frames with 11 bits at least
+
+The Modbus specification defines a character of 11 bits. With 8N1, a character
+has 10 bits only, and a silence of 3.5 of them is too short for a slave that
+follows the specification.
+
+Signed-off-by: epsilonrt <epsilonrt@gmail.com>
+---
+ src/modbus-rtu.c | 15 ++++++++++-----
+ 1 file changed, 10 insertions(+), 5 deletions(-)
+
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index 6b39a79..b7d8936 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -12,6 +12,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-29: discard the bytes received before the port was opened
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: late response of an RTU slave
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: no response to a broadcast request
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: silence of 3.5 characters of 11 bits at least
+  */
+ 
+ #include <errno.h>
+@@ -1636,6 +1637,7 @@ modbus_new_rtu(const char *device, int baud, char parity, int data_bit, int stop
+ {
+     modbus_t *ctx;
+     modbus_rtu_t *ctx_rtu;
++    int char_bits;
+ 
+     /* Check device argument */
+     if (device == NULL || *device == 0) {
+@@ -1732,12 +1734,15 @@ modbus_new_rtu(const char *device, int baud, char parity, int data_bit, int stop
+     ctx_rtu->confirmation_to_ignore = -1;
+     ctx_rtu->has_accepted_slaves = FALSE;
+ 
++    char_bits = 1 + data_bit + (parity == 'N' ? 0 : 1) + stop_bit;
++    ctx_rtu->char_time = (1000000ULL * char_bits + baud - 1) / baud;
+     /* Modbus over serial line specification V1.02, 2.5.1.1: silence of 3.5
+-       characters, or 1.75 ms above 19200 bauds */
+-    ctx_rtu->char_time =
+-        (1000000ULL * (1 + data_bit + (parity == 'N' ? 0 : 1) + stop_bit) + baud - 1) /
+-        baud;
+-    ctx_rtu->silence = baud > 19200 ? 1750 : (ctx_rtu->char_time * 7 + 1) / 2;
++       characters, or 1.75 ms above 19200 bauds. A character has 11 bits: with 8N1,
++       a silence of 3.5 characters of 10 bits is too short for a compliant slave. */
++    if (char_bits < 11) {
++        char_bits = 11;
++    }
++    ctx_rtu->silence = baud > 19200 ? 1750 : (3500000ULL * char_bits + baud - 1) / baud;
+     ctx_rtu->last_activity = 0;
+ 
+     return ctx;
+-- 
+2.39.5
+
