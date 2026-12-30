@@ -70,7 +70,7 @@ jobs:
       if: runner.os == 'Windows'
       shell: pwsh
       timeout-minutes: 5
-      run: .github/scripts/add-virtual-com-ports.ps1 COM20 COM21
+      run: .github/scripts/add-virtual-com-ports.ps1 COM8 COM9
 
     - name: Test
       run: ctest --test-dir build -C Release --output-on-failure
