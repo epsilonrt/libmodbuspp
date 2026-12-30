@@ -93,7 +93,7 @@ int main (int argc, char **argv) {
 
   // ModBus Data
   bool daylight;// daylight saving time, true = summer time
-  Data<int32_t> gmtoff; // GMT offset, +/- minutes, Big endian order : ABCD
+  Data<int32_t> gmtoff; // GMT offset, +/- seconds, Big endian order : ABCD
   uint16_t mb_time[8]; // date and time
 
   cout << "Modbus Time Server" << endl;

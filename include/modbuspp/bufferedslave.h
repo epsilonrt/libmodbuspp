@@ -71,7 +71,14 @@ namespace Modbus {
        * @brief Setting a block of data in the memory map.
        *
        * A single block of type @b t can be defined for a given slave.
-       * The block has @b nmeb elements and starts at @b startAddr.
+       * The block has @b nmemb elements, up to 65536, and starts at @b startAddr.
+       * If this block already exists, its size changes: its values are kept, and the
+       * new ones are 0.
+       *
+       * @warning Nothing protects a block that the program changes while the server
+       * uses it in its thread, see Server::run(). A value of several registers may be
+       * read by a client when only a part of it has been written. With Server::poll(),
+       * change the blocks between two calls.
        * @return number of elements actually allocated, -1 if error
        */
       int setBlock (Table t, int nmemb, int startAddr = -1);
@@ -82,6 +89,11 @@ namespace Modbus {
        * This function is called before the main message manager responds to the
        * master by sending it a response from the contents of the memory map, or
        * the response of the device if this slave is routed.
+       *
+       * If it does not return 0, the server does not answer. If it throws an
+       * exception, the client receives the exception 4 (server device failure).
+       *
+       * The request is not checked yet, see Server::setMessageCallback().
        */
       void setBeforeReplyCallback (Message::Callback cb);
 

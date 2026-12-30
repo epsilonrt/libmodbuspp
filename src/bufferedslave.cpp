@@ -58,6 +58,11 @@ namespace Modbus {
   int BufferedSlave::setBlock (Table t, int nmemb, int startAddr) {
     PIMP_D (BufferedSlave);
 
+    if (nmemb < 0 || nmemb > 65536) {
+
+      errno = EINVAL;
+      return -1;
+    }
     if (startAddr < 0) {
 
       startAddr = d->pduAddressing ? 0 : 1;
@@ -757,42 +762,41 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
-  int BufferedSlave::Private::setCoilBlock (int addr, int nmemb) {
-    PIMP_Q (BufferedSlave);
+  // Changes the size of a block: its values are kept, and the new ones are 0
+  template <typename T>
+  static bool resizeBlock (T *& tab, int & nb, int nmemb) {
 
     if (nmemb == 0) {
 
-      if (map->tab_bits) {
-
-        free (map->tab_bits);
-      }
-      map->tab_bits = NULL;
+      free (tab);
+      tab = NULL;
     }
-    else {  // nmemb != 0
+    else if (! tab || nmemb != nb) {
+      T * ptr = static_cast<T *> (realloc (tab, nmemb * sizeof (T)));
 
-      if (map->nb_bits != nmemb) {
+      if (! ptr) {
 
-        if (! map->tab_bits) {
-
-          map->tab_bits = (uint8_t *) calloc (nmemb, 1);
-        }
-        else {
-
-          map->tab_bits = (uint8_t *) realloc (map->tab_bits, nmemb);
-          if ( (map->tab_bits) && (nmemb > map->nb_bits)) {
-
-            memset (&map->tab_bits[map->nb_bits], 0, nmemb - map->nb_bits);
-          }
-        }
-
-        if (map->tab_bits == NULL) {
-          // ENOMEM
-          return -1;
-        }
+        return false; // ENOMEM, the block is unchanged
       }
-    }
+      const int kept = tab ? nb : 0;
+      if (nmemb > kept) {
 
-    map->nb_bits = nmemb;
+        memset (&ptr[kept], 0, (nmemb - kept) * sizeof (T));
+      }
+      tab = ptr;
+    }
+    nb = nmemb;
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  int BufferedSlave::Private::setCoilBlock (int addr, int nmemb) {
+    PIMP_Q (BufferedSlave);
+
+    if (! resizeBlock (map->tab_bits, map->nb_bits, nmemb)) {
+
+      return -1;
+    }
     map->start_bits = q->pduAddress (addr);
     return nmemb;
   }
@@ -801,39 +805,10 @@ namespace Modbus {
   int BufferedSlave::Private::setDiscreteInputBlock (int addr, int nmemb) {
     PIMP_Q (BufferedSlave);
 
-    if (nmemb == 0) {
+    if (! resizeBlock (map->tab_input_bits, map->nb_input_bits, nmemb)) {
 
-      if (map->tab_input_bits) {
-
-        free (map->tab_input_bits);
-      }
-      map->tab_input_bits = NULL;
+      return -1;
     }
-    else {  // nmemb != 0
-
-      if (map->nb_input_bits != nmemb) {
-
-        if (! map->tab_input_bits) {
-
-          map->tab_input_bits = (uint8_t *) calloc (nmemb, 1);
-        }
-        else {
-
-          map->tab_input_bits = (uint8_t *) realloc (map->tab_input_bits, nmemb);
-          if ( (map->tab_input_bits) && (nmemb > map->nb_input_bits)) {
-
-            memset (&map->tab_input_bits[map->nb_input_bits], 0, nmemb - map->nb_input_bits);
-          }
-        }
-
-        if (map->tab_input_bits == NULL) {
-          // ENOMEM
-          return -1;
-        }
-      }
-    }
-
-    map->nb_input_bits = nmemb;
     map->start_input_bits = q->pduAddress (addr);
     return nmemb;
   }
@@ -842,42 +817,10 @@ namespace Modbus {
   int BufferedSlave::Private::setHoldingRegisterBlock (int addr, int nmemb) {
     PIMP_Q (BufferedSlave);
 
-    if (nmemb == 0) {
+    if (! resizeBlock (map->tab_registers, map->nb_registers, nmemb)) {
 
-      if (map->tab_registers) {
-
-        free (map->tab_registers);
-      }
-      map->tab_registers = NULL;
+      return -1;
     }
-    else {  // nmemb != 0
-
-      if (map->nb_registers != nmemb) {
-
-        if (! map->tab_registers) {
-
-          map->tab_registers = (uint16_t *) calloc (nmemb, sizeof (uint16_t));
-        }
-        else {
-
-          map->tab_registers = (uint16_t *) realloc (map->tab_registers,
-                               nmemb * sizeof (uint16_t));
-
-          if ( (map->tab_registers) && (nmemb > map->nb_registers)) {
-
-            memset (&map->tab_registers[map->nb_registers * sizeof (uint16_t)],
-                    0, (nmemb - map->nb_registers) * sizeof (uint16_t));
-          }
-        }
-
-        if (map->tab_registers == NULL) {
-          // ENOMEM
-          return -1;
-        }
-      }
-    }
-
-    map->nb_registers = nmemb;
     map->start_registers = q->pduAddress (addr);
     return nmemb;
   }
@@ -886,42 +829,10 @@ namespace Modbus {
   int BufferedSlave::Private::setInputRegisterBlock (int addr, int nmemb) {
     PIMP_Q (BufferedSlave);
 
-    if (nmemb == 0) {
+    if (! resizeBlock (map->tab_input_registers, map->nb_input_registers, nmemb)) {
 
-      if (map->tab_input_registers) {
-
-        free (map->tab_input_registers);
-      }
-      map->tab_input_registers = NULL;
+      return -1;
     }
-    else {  // nmemb != 0
-
-      if (map->nb_input_registers != nmemb) {
-
-        if (! map->tab_input_registers) {
-
-          map->tab_input_registers = (uint16_t *) calloc (nmemb, sizeof (uint16_t));
-        }
-        else {
-
-          map->tab_input_registers = (uint16_t *) realloc (map->tab_input_registers,
-                                     nmemb * sizeof (uint16_t));
-
-          if ( (map->tab_input_registers) && (nmemb > map->nb_input_registers)) {
-
-            memset (&map->tab_input_registers[map->nb_input_registers * sizeof (uint16_t)],
-                    0, (nmemb - map->nb_input_registers) * sizeof (uint16_t));
-          }
-        }
-
-        if (map->tab_input_registers == NULL) {
-          // ENOMEM
-          return -1;
-        }
-      }
-    }
-
-    map->nb_input_registers = nmemb;
     map->start_input_registers = q->pduAddress (addr);
     return nmemb;
   }
@@ -937,173 +848,144 @@ namespace Modbus {
     void setConfig (BufferedSlave * s, const nlohmann::json & j) {
 
       setConfig (reinterpret_cast<Slave *> (s), j);
-      if (j.contains ("blocks")) {
+      forEach (j, "blocks", [s] (const nlohmann::json & block) {
+        int startAddr = s->dataAddress (0);
+        DataType dt (Uint16);
+        const auto table = get<Table> (block, "table");
+        const auto quantity = get<int> (block, "quantity");
+        const bool isRegister = (table == InputRegister || table == HoldingRegister);
+        int size = 1; // registers of an element
 
-        auto blocks = j["blocks"];
-        for (const auto & block : blocks) {
-          int startAddr = s->dataAddress (0);
-          DataType dt (Uint16);
-          auto table = block["table"].get<Table>(); // mandatory
-          auto nmemb = block["quantity"].get<int>(); // mandatory
+        if (get (block, "starting-address", startAddr) && (startAddr < 0 || startAddr > 65536)) {
 
-          if (block.contains ("starting-address")) {
+          throw std::invalid_argument ("invalid value " + std::to_string (startAddr) +
+                                       " for \"starting-address\"");
+        }
+        if (get (block, "data-type", dt.value()) && isRegister) {
 
-            block["starting-address"].get_to (startAddr);
+          size = static_cast<int> (dt.size() / sizeof (uint16_t));
+        }
+
+        if (quantity < 0 || quantity > 65536 / size ||
+            s->setBlock (table, quantity * size, startAddr) < 0) {
+
+          throw std::invalid_argument ("invalid value " + std::to_string (quantity) +
+                                       " for \"quantity\"");
+        }
+
+        // By default, the values are those of the beginning of the block
+        int addr = startAddr;
+        get (block, "values-address", addr);
+        if (isRegister) {
+
+          writeRegisters (s, block, addr);
+        }
+        else {
+
+          // Coils and discrete inputs
+          writeBits (s, block, addr, quantity - (addr - startAddr));
+        }
+      });
+    }
+
+    //--------------------------------------------------------------------------
+    void writeBits (BufferedSlave * s, const nlohmann::json & block, int addr, int nmemb) {
+      const auto it = block.find ("values");
+
+      if (it != block.end()) {
+        const auto table = get<Table> (block, "table");
+        std::vector<uint8_t> bits;
+
+        getBitValues (bits, nmemb, *it);
+        if (! bits.empty()) {
+          const int nb = static_cast<int> (bits.size());
+          const bool * src = reinterpret_cast<const bool *> (bits.data());
+
+          if ( (table == Coil ? s->writeCoils (addr, src, nb) :
+                s->writeDiscreteInputs (addr, src, nb)) != nb) {
+
+            throw std::invalid_argument ("the block is too small for its \"values\"");
           }
-
-          if (block.contains ("data-type")) {
-
-            //auto de = block["data-type"].get<DataEnum> ();
-            //dt = de;
-            block["data-type"].get_to (dt.value());
-            nmemb *= dt.size() / sizeof (uint16_t);
-          }
-
-          s->setBlock (table, nmemb, startAddr);
-
-          if (block.contains ("values")) {
-
-            if (table == InputRegister || table == HoldingRegister) {
-
-              Json::writeRegisters (s, block);
-            }
-            else {
-
-              // Coils and discrete inputs
-              Json::writeBits (s, block);
-            }
-            //---- values
-          }
-
         }
       }
     }
 
-
     //--------------------------------------------------------------------------
-    int writeBits (BufferedSlave * s, const nlohmann::json & block) {
-      int rc = 0;
-      const auto & values = block["values"];
-      auto nmemb = block["quantity"].get<int>(); // mandatory
-
-      if (values.is_array() && values.size() > 0 && nmemb > 0) {
-        std::vector<uint8_t> vect;
-        auto table = block["table"].get<Table>(); // mandatory
-        int addr = s->dataAddress (0);
-
-        if (block.contains ("values-address")) {
-
-          block["values-address"].get_to (addr);
-        }
-
-        if (getBitValues (vect, nmemb, values) > 0) {
-          if (table == Coil) {
-
-            rc = s->writeCoils (addr, (bool *) vect.data(), vect.size());
-          }
-          else {
-
-            rc = s->writeDiscreteInputs (addr, (bool *) vect.data(), vect.size());
-          }
-        }
-      }
-
-      return rc;
-    }
-
-    //--------------------------------------------------------------------------
-    int writeRegisters (BufferedSlave * s, const nlohmann::json & block) {
+    void writeRegisters (BufferedSlave * s, const nlohmann::json & block, int addr) {
       DataType dt (Uint16);
 
-      if (block.contains ("data-type")) {
-
-        block["data-type"].get_to (dt.value());
-      }
-
+      get (block, "data-type", dt.value());
       switch (dt.value()) {
         case Uint16:
+          writeRegisters<uint16_t> (s, block, addr);
           break;
         case Uint32:
-          return Json::writeRegisters<uint32_t> (s, block);
+          writeRegisters<uint32_t> (s, block, addr);
           break;
         case Uint64:
-          return Json::writeRegisters<uint64_t> (s, block);
+          writeRegisters<uint64_t> (s, block, addr);
           break;
         case Int16:
-          return Json::writeRegisters<int16_t> (s, block);
+          writeRegisters<int16_t> (s, block, addr);
           break;
         case Int32:
-          return Json::writeRegisters<int32_t> (s, block);
+          writeRegisters<int32_t> (s, block, addr);
           break;
         case Int64:
-          return Json::writeRegisters<int64_t> (s, block);
+          writeRegisters<int64_t> (s, block, addr);
           break;
         case Float:
-          return Json::writeRegisters<float> (s, block);
+          writeRegisters<float> (s, block, addr);
           break;
         case Double:
-          return Json::writeRegisters<double> (s, block);
+          writeRegisters<double> (s, block, addr);
           break;
         case LongDouble:
-          return Json::writeRegisters<long double> (s, block);
+          writeRegisters<long double> (s, block, addr);
           break;
       }
-      return Json::writeRegisters<uint16_t> (s, block);
     }
 
     //--------------------------------------------------------------------------
-    int getBitValues (std::vector<uint8_t> & data, int nmemb,
-                      const nlohmann::json & values) {
+    // A number or a boolean is a bit, a string is a byte: 8 bits, the least
+    // significant first. The bits of the last byte beyond nmemb are ignored.
+    void getBitValues (std::vector<uint8_t> & data, int nmemb,
+                       const nlohmann::json & values) {
 
+      if (! values.is_array()) {
+
+        throw std::invalid_argument ("\"values\" must be an array");
+      }
       for (const auto & v : values) {
 
+        if (static_cast<int> (data.size()) >= nmemb) {
+
+          throw std::invalid_argument ("the block is too small for its \"values\"");
+        }
         if (v.is_string()) {
-          size_t idx;
-          auto str = v.get<std::string>();
+          uint16_t byte = dataValue<uint16_t> (v);
 
-          unsigned long ul = stoul (str, &idx, 0);
-          if (idx < str.size() || ul > std::numeric_limits<uint8_t>::max()) {
-            throw std::invalid_argument (
-              "Cannot convert " + str +
-              " to a byte, value must be between 0 and 0xFF");
+          if (byte > 0xFF) {
+
+            throw std::invalid_argument ("invalid value " + v.dump() +
+                                         ", a byte is between 0 and 0xFF");
           }
+          for (int i = 0; i < 8 && static_cast<int> (data.size()) < nmemb; i++) {
 
-          int m = std::min (nmemb, 8);
-          uint8_t byte = ul;
-
-          for (int i = 0; i < m; i++) {
-            uint8_t b = byte & (1 << i) ? true : false;
-            data.push_back (b);
-            nmemb--;
+            data.push_back ( (byte >> i) & 1);
           }
         }
-        else { // numeric type
-          bool b;
+        else {
+          int i = dataValue<int> (v);
 
-          try {
-            // try to convert to bool : true/false
-            v.get_to (b);
-          }
-          catch (nlohmann::json::exception& e) {
-            // unable to convert to bool, try with 0/1
-            int i;
-            v.get_to (i);
-            if (i != 0 && i != 1) {
-              throw std::invalid_argument (
-                std::to_string (i) +
-                " not a binary value (must be 0/1 or true/false)");
-            }
-            b = (i != 0);
-          }
-          data.push_back (b);
-          nmemb--;
-        }
+          if (i != 0 && i != 1) {
 
-        if (nmemb <= 0) {
-          break;
+            throw std::invalid_argument ("invalid value " + v.dump() +
+                                         ", a bit is 0, 1, true or false");
+          }
+          data.push_back (static_cast<uint8_t> (i));
         }
       }
-      return data.size();
     }
   }
 }

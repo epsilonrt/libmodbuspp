@@ -229,30 +229,48 @@ namespace Modbus {
     protected:
 
 #ifndef __DOXYGEN__
+      // Position, in the memory of a T value, of the most (msb) or least
+      // significant byte of the register i.
+      // The bytes are moved one by one: once swapped, they are no longer a T, and
+      // the compiler may change them if they go through a floating point register.
+      std::size_t byteIndex (std::size_t i, bool msb) const {
+        const std::size_t nb = sizeof (T) / 2;
+        const bool words = m_endian == EndianBigLittle || m_endian == EndianLittleLittle;
+        const bool bytes = m_endian == EndianLittleBig || m_endian == EndianLittleLittle;
+        // from the most significant byte
+        const std::size_t k = 2 * (words ? nb - 1 - i : i) + (msb == bytes ? 1 : 0);
+
+#if __BYTE_ORDER == __LITTLE_ENDIAN
+        return sizeof (T) - 1 - k;
+#else
+        return k;
+#endif
+      }
+
       // update MODBUS registers from data value
       // to call before writing in the MODBUS registers
       void updateRegisters() {
-        T v;
+        uint8_t b[sizeof (T)];
 
-        v = hton (m_value);
-        swap (v);
-        std::memcpy (m_registers.data(), &v, sizeof (T));
-        for (auto & r : m_registers) {
-          r = ntoh (r);
+        std::memcpy (b, & m_value, sizeof (T));
+        for (std::size_t i = 0; i < m_registers.size(); i++) {
+
+          m_registers[i] = static_cast<uint16_t> ( (b[byteIndex (i, true)] << 8) |
+                           b[byteIndex (i, false)]);
         }
       }
 
       // update data value from MODBUS registers
       // to call after reading the modbus registers
       void updateValue() {
-        T v;
+        uint8_t b[sizeof (T)];
 
-        for (auto & r : m_registers) {
-          r = hton (r);
+        for (std::size_t i = 0; i < m_registers.size(); i++) {
+
+          b[byteIndex (i, true)] = static_cast<uint8_t> (m_registers[i] >> 8);
+          b[byteIndex (i, false)] = static_cast<uint8_t> (m_registers[i] & 0xFF);
         }
-        std::memcpy (&v, m_registers.data(), sizeof (T));
-        swap (v);
-        m_value = ntoh (v);
+        std::memcpy (& m_value, b, sizeof (T));
       }
 #endif /* __DOXYGEN__ not defined */
 
@@ -357,51 +375,71 @@ namespace Modbus {
       DataEnum m_value;
   };
 
-  /**
-   * @brief Convert string to T
-   *
-   * Parses @b str interpreting its content as a T number, which is returned as a value of type T.
-   * T may be uint16_t, uint32_t, uint64_t, int16_t, int32_t, int64_t, float, double, long double
-   */
-  template <typename T>
-  void strToT (T & v, const std::string & str, int base = 0) {
-    size_t idx = 0;
+#ifndef __DOXYGEN__
+  // The conversion used by strToT(), for each kind of number
+  template <typename T, bool isFloat = std::is_floating_point<T>::value,
+            bool isSigned = std::is_signed<T>::value>
+  struct StrTo;
 
-    if (std::is_same<T, uint16_t>::value || std::is_same<T, uint32_t>::value ||
-        std::is_same<T, uint64_t>::value) {
+  template <typename T>
+  struct StrTo<T, false, false> { // unsigned integers
+    static T value (const std::string & str, size_t & idx, int base) {
       unsigned long long ull = std::stoull (str, &idx, base);
 
-      if (ull > (std::numeric_limits<T>::max)()) {
+      // std::stoull() accepts a negative number, and returns a big positive one
+      if (ull > (std::numeric_limits<T>::max)() || str.find ('-') < idx) {
         throw std::out_of_range (str);
       }
-      v = static_cast<T> (ull);
+      return static_cast<T> (ull);
     }
-    else if (std::is_same<T, int16_t>::value || std::is_same<T, int32_t>::value
-             || std::is_same<T, int64_t>::value) {
-      unsigned long long ll = std::stoll (str, &idx, base);
+  };
+
+  template <typename T>
+  struct StrTo<T, false, true> { // signed integers
+    static T value (const std::string & str, size_t & idx, int base) {
+      long long ll = std::stoll (str, &idx, base);
 
       if (ll > (std::numeric_limits<T>::max)()
           || ll < std::numeric_limits<T>::lowest()) {
         throw std::out_of_range (str);
       }
-      v = static_cast<T> (ll);
+      return static_cast<T> (ll);
     }
-    else if (std::is_same<T, float>::value || std::is_same<T, double>::value ||
-             std::is_same<T, double>::value) {
+  };
+
+  template <typename T>
+  struct StrTo<T, true, true> { // floating point numbers
+    static T value (const std::string & str, size_t & idx, int) {
       long double ld = std::stold (str, &idx);
 
       if (ld > (std::numeric_limits<T>::max)() ||
           ld < std::numeric_limits<T>::lowest()) {
-
         throw std::out_of_range (str);
       }
-      v = static_cast<T> (ld);
+      return static_cast<T> (ld);
     }
+  };
+#endif
+
+  /**
+   * @brief Convert string to T
+   *
+   * Parses @b str interpreting its content as a T number, which is returned as a value of type T.
+   * T may be uint16_t, uint32_t, uint64_t, int16_t, int32_t, int64_t, float, double, long double
+   *
+   * Throw an std::invalid_argument exception if @b str is not a number, an std::out_of_range
+   * exception if T cannot represent it. @b v is then unchanged.
+   */
+  template <typename T>
+  void strToT (T & v, const std::string & str, int base = 0) {
+    size_t idx = 0;
+    const T t = StrTo<T>::value (str, idx, base);
 
     if (idx < str.size()) {
 
       throw std::invalid_argument ("Unable to convert " + str + " to arithmetic value");
     }
+    v = t;
   }
 }
 /* ========================================================================== */

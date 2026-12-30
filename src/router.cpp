@@ -192,13 +192,19 @@ namespace Modbus {
   // ---------------------------------------------------------------------------
   Master * Router::Private::addMaster (const std::string & name) {
 
+    std::shared_ptr<Master> m = std::make_shared<Master> ();
+
     if (master.count (name)) {
 
-      master.erase (name);
-    }
+      // The slaves of the replaced master now belong to the new one
+      for (auto & s : slave) {
 
-    std::shared_ptr<Master> m =
-      std::make_shared<Master> ();
+        if (s.second->device() == master[name].get()) {
+
+          s.second->setDevice (m.get());
+        }
+      }
+    }
     master[name] = m;
     return m.get();
   }
@@ -214,31 +220,21 @@ namespace Modbus {
     void setConfig (Router * router, const nlohmann::json & j) {
 
       setConfig (reinterpret_cast<Device *> (router), j);
-      if (j.contains ("max-clients")) {
 
-        router->setMaxClients (j["max-clients"].get<int>());
+      int max;
+      if (get (j, "max-clients", max)) {
+
+        router->setMaxClients (max);
       }
-      if (j.contains ("masters")) {
-        auto masters = j["masters"];
+      forEach (j, "masters", [router] (const nlohmann::json & mconfig) {
+        Master * mb = & router->addMaster (get<std::string> (mconfig, "name"));
 
-        for (const auto & mconfig : masters) {
-          auto name = mconfig["name"].get<std::string>();
+        setConfig (reinterpret_cast<Device *> (mb), mconfig);
+        forEach (mconfig, "slaves", [router, mb] (const nlohmann::json & sconfig) {
 
-          Master * mb = & router->addMaster (name);
-          setConfig (reinterpret_cast<Device *> (mb), mconfig);
-
-          if (mconfig.contains ("slaves")) {
-            auto slaves = mconfig["slaves"];
-
-            for (const auto & sconfig : slaves) {
-
-              auto id = sconfig["id"].get<int>();
-              BufferedSlave * slv = & router->addSlave (id, mb);
-              setConfig (slv, sconfig);
-            }
-          }
-        }
-      }
+          setConfig (& router->addSlave (get<int> (sconfig, "id"), mb), sconfig);
+        });
+      });
     }
   }
 }

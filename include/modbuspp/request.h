@@ -79,7 +79,7 @@ namespace Modbus {
        * @brief Returns a register value of the request
        * 
        * Can be used for function Write Multiple registers(16).
-       * This value is at the pdu[6+index].
+       * This value is at the pdu[6+2*index].
        */
       uint16_t registerValue (uint16_t index) const;
 
@@ -87,7 +87,7 @@ namespace Modbus {
        * @brief Returns a register values of the request
        * 
        * Can be used for function Write Multiple registers(16).
-       * This values are at the pdu[6+index].
+       * This values are at the pdu[6+2*index].
        */
       void registerValues (uint16_t index, uint16_t quantity, uint16_t * values) const;
 
@@ -136,7 +136,7 @@ namespace Modbus {
        * @brief Sets a register value for the request
        *
        * Can be used for function Write Multiple registers(16).
-       * This value is at the pdu[6+index].
+       * This value is at the pdu[6+2*index].
        */
       void setRegisterValue (uint16_t index, uint16_t value);
 
@@ -144,7 +144,7 @@ namespace Modbus {
        * @brief Sets register values for the request
        *
        * Can be used for function Write Multiple registers(16).
-       * This value is at the pdu[6+index].
+       * This value is at the pdu[6+2*index].
        */
       void setRegisterValues (uint16_t index, uint16_t quantity, const uint16_t * values);
 

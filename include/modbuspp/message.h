@@ -184,6 +184,7 @@ namespace Modbus {
        *
        * @b pduOffset has a maximum value of @b MaxPduLength-1, it can have a negative
        * value in order to access the bytes of the ADU that precedes the PDU.
+       * Throw an std::out_of_range exception if the offset is outside the message buffer.
        */
       uint8_t byte (int pduOffset) const;
 
@@ -192,6 +193,7 @@ namespace Modbus {
        *
        * @b pduOffset has a maximum value of @b MaxPduLength-2, it can have a negative
        * value in order to access the words of the ADU that precedes the PDU.
+       * Throw an std::out_of_range exception if the offset is outside the message buffer.
        */
       uint16_t word (int pduOffset) const;
 
@@ -200,6 +202,7 @@ namespace Modbus {
        *
        * @b pduOffset has a maximum value of @b MaxPduLength-1, it can have a negative
        * value in order to access the bytes of the ADU that precedes the PDU.
+       * Throw an std::out_of_range exception if the offset is outside the message buffer.
        */
       void setByte (int pduOffset, uint8_t value);
 
@@ -207,14 +210,15 @@ namespace Modbus {
        * @brief Write a word in the PDU to the supplied offset
        *
        * @b pduOffset has a maximum value of @b MaxPduLength-2, it can have a negative
-       * value in order to access the wordss of the ADU that precedes the PDU.
+       * value in order to access the words of the ADU that precedes the PDU.
+       * Throw an std::out_of_range exception if the offset is outside the message buffer.
        */
       void setWord (int pduOffset, uint16_t value);
       
       /**
        * @brief Return the CRC read in the message
        *
-       * throw an std::domain_error exception if net()!=Rtu,
+       * Throw an std::domain_error exception if net()!=Rtu,
        * an std::invalid_argument exception  if aduSize()<4.
        */
       uint16_t crc () const;
@@ -248,6 +252,7 @@ namespace Modbus {
        * @brief Set the PDU data
        *
        * Copy @b data to the PDU message, set the PDU size.
+       * Throw an std::length_error exception if @b data is too long for the message.
        */
       void setPdu (const uint8_t * data, size_t len);
       
@@ -304,7 +309,7 @@ namespace Modbus {
        * 
        * Enables the size of the PDU to be forced if the ADU buffer contains 
        * information that must be kept.
-       * 
+       * Throw an std::length_error exception if @b size is too big for the message.
        */
       void setSize(size_t size);
 

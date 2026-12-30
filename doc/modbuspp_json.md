@@ -55,7 +55,7 @@ The `mode`, `connection`, and `settings` fields are mandatory:
   - `rtu`: for a serial Modbus RTU connection.
   - `tcp`: for a TCP/IP Modbus TCP connection.
 - `connection`: Serial connection path, IP address (v4 or v6), or hostname for TCP. For a TCP server, you can use `*` to listen on all interfaces. For a serial connection, it's usually a path like `/dev/ttyS1`, `/dev/ttyUSB0`, `COM1`, etc.
-- `settings`: Serial connection parameters, e.g., `38400E1` for 38400 baud, 8 data bits, no parity, 1 stop bit. Port number for TCP.
+- `settings`: Serial connection parameters, e.g., `38400E1` for 38400 baud, 8 data bits, even parity, 1 stop bit. `O1` is for odd parity, and `N2` for no parity with 2 stop bits, as required by the standard. Port number, as a string, for TCP.
 
 The function related to these 3 fields is `Device::setBackend()`
 
@@ -65,10 +65,10 @@ Other fields are optional, here is their description:
 - `response-timeout`: Response timeout in milliseconds. Related function: `Device::setResponseTimeout()`.
 - `byte-timeout`: Timeout for each received byte in milliseconds. Related function: `Device::setByteTimeout()`.
 - `rtu`: Object for RTU-specific parameters.
-  - `mode`: RS485 line mode, can be `rs485` or `rs232`. Related function: `Device::setSerialMode()`.
-  - `rts`: RTS line state, can be `up`, `down`, or `none`, default is `none`. Related function: `Device::setRts()`.
-  - `rts-delay`: RTS line delay in milliseconds. Related function: `Device::setRtsDelay()`.
-- `recovery-link`: Enables automatic reconnection in case of link loss. Related function: `Device::setRecoveryLink()`.
+  - `mode`: Serial line mode, can be `rs485` or `rs232`. **`rs485` has no effect in this file for now**: the driver of the port only accepts it once the port is open, call `RtuLayer::setSerialMode()` after `open()`. Most USB-RS485 adapters do not need it.
+  - `rts`: RTS line state, can be `up`, `down`, or `none`, default is `none`. Related function: `RtuLayer::setRts()`.
+  - `rts-delay`: RTS line delay in **microseconds**, the duration of one character by default. Related function: `RtuLayer::setRtsDelay()`.
+- `recovery-link`: Enables automatic reconnection in case of link loss. A master then repeats its request until it succeeds: its functions do not return as long as the link is lost. Related function: `Device::setRecoveryLink()`.
 - `max-clients`: Server or router in TCP only: maximum number of clients connected at the same time, from 1 to 60, 8 by default. Related function: `Server::setMaxClients()`.
 
 ## Master
@@ -110,7 +110,7 @@ A master is a Device that sends Modbus requests to one or more slaves of the `Sl
 
 In this example, the master is configured to communicate with four slaves with IDs 32, 33, 34, and 35. The function related to these fields is `Master::addSlave()`.
 
-Each object in the `slaves` array represents a Modbus slave identified by its `id` (between 1 and 247). You can add a `pdu-adressing` property to specify PDU addressing mode (data addressing starts at 0). Related function: `Master::setPduAddressing()`.
+Each object in the `slaves` array represents a Modbus slave identified by its `id` (between 1 and 247). You can add a `pdu-adressing` property to specify PDU addressing mode (data addressing starts at 0). Related function: `Slave::setPduAddressing()`.
 
 A master only needs to configure the Modbus connection and the list of slaves it communicates with. It only needs to know each slave's ID and optionally the PDU addressing mode. There is no configuration for data tables, as a master does not manage data; it simply reads or writes it in the slaves.
 
@@ -169,15 +169,16 @@ Here is an example of a Modbus TCP server with one slave:
 The first part of the file repeats the fields described in Device. These parameters are followed by a `slaves` array containing the slaves implemented by the server. Here, we see only one with ID `10`. It is configured to implement four data tables: `holding-register`, `input-register`, `coil`, and `discrete-input`. These tables are described by objects in the `blocks` array, each having the following fields:
 
 - `table`: The data table type, which can be `holding-register`, `input-register`, `coil`, or `discrete-input`. **This field is mandatory for all tables**.
-- `quantity`: The number of elements in the table, i.e., the number of registers, inputs, coils, or discrete inputs. **This field is mandatory for all tables**.
-- `starting-address`: The starting address for registers, only for `holding-register` and `input-register` tables. If not specified, the starting address is 1 (0 if the slave is in PDU mode).
+- `quantity`: The number of elements in the table, i.e., the number of values of the type `data-type`, coils, or discrete inputs. **This field is mandatory for all tables**.
+- `starting-address`: The address of the first element of the table. If not specified, the starting address is 1 (0 if the slave is in PDU mode).
 - `data-type`: The data type for registers, can be `uint16`, `uint32`, `uint64`, `int16`, `int32`, `int64`, `float`, `double`, and `longdouble`. The `Data` model class manages these data types. Note that these types only store numeric values with a minimum size of 2 bytes. By default, the data type is `uint16`.
 - `endian`: The endianness of data for registers, can be `abcd`, `cdab`, `badc`, and `dcba`. The default value is `abcd`. Related function: `Data::setEndianness()`.
-- `values`: An array of initial values for the table. Values can be integers, floats for `holding-register` and `input-register` tables. For `coil` and `discrete-input` tables, values can be booleans (`true` or `false`), integers (`0` or `1`), or hexadecimal values (e.g., `0x5A`).
+- `values`: An array of initial values for the table. For the `holding-register` and `input-register` tables, they are integers, or floats if `data-type` is a floating point type. A hexadecimal value must be a string (e.g., `"0x5A"`). For the `coil` and `discrete-input` tables, they are booleans (`true` or `false`), integers (`0` or `1`), or strings, each one giving 8 bits, the least significant first (e.g., `"0x5A"`).
+- `values-address`: The address of the first element of `values`. If not specified, it is that of the first element of the table.
 
-There must be **at least one element in the `blocks` array**, and each block must have at least the `table` and `quantity` fields. Other fields are optional.
+Each block must have at least the `table` and `quantity` fields. Other fields are optional.
 
-The description of implemented slaves is much more complete than for a master, as a server can implement several data tables. The related function is `Server::addSlave()` to add a slave, and `BufferedSlave::addBlock()` to add a data table to a slave.
+The description of implemented slaves is much more complete than for a master, as a server can implement several data tables. The related function is `Server::addSlave()` to add a slave, and `BufferedSlave::setBlock()` to add a data table to a slave.
 
 ## Router
 
@@ -185,7 +186,7 @@ A router is a Device that allows implementing several masters connected to a ser
 
 A router has at least 2 connections: an external connection on which the router listens for requests from masters (equivalent to the WAN port of TCP routers), and an internal connection on which it communicates as a master with one or more slaves (equivalent to the LAN port of TCP routers). You can add other internal connections.
 
-To handle requests from outside and possibly indicate to the remote master that a register is not accessible, the router must know the mapping of each slave it manages. It must therefore know which slaves are connected to it and which registers, inputs, coils, and discrete inputs its slaves manage.
+The router must know which slaves are connected to it: it does not answer the requests for the others. It does not need to know their registers, inputs, coils, and discrete inputs: it forwards the requests as they are.
 
 Here is an example of a Modbus router with three connections: a TCP connection to the outside, and two serial connections to the inside:
 
@@ -267,3 +268,20 @@ Then comes a `masters` array containing the internal connections; each object in
 Each object in the `masters` array contains a description of the internal connection (syntax identical to that of a Device), as well as a `slaves` array containing the slaves connected to this master. Each slave is described by an object in the `slaves` array with a syntax identical to that of a server.
 
 For a slave of a master, the `blocks` array is not used and may be omitted: the router forwards the requests as they are, and the slave itself refuses the addresses that it does not have.
+
+## Mistakes
+
+A file that contains a mistake is refused: the constructor, or `setConfig()`, throws a `std::invalid_argument` exception, whose message gives the place of the mistake. For example, for `"table": "holding-registers"` in the first block of the first slave:
+
+```
+server.json: slaves[0]: blocks[0]: invalid value "holding-registers" for "table", expected: discrete-input, coil, input-register, holding-register
+```
+
+These are mistakes:
+
+- a mandatory field, or the object whose name is given to the program, is missing,
+- an unknown name (they are in lowercase), or a value of another type,
+- a value that does not fit in its type, such as `70000` or `1.5` for a `uint16`,
+- more values than elements in the block.
+
+The fields unknown to modbuspp are ignored: check their spelling if they seem to have no effect.

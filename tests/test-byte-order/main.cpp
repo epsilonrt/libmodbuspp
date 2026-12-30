@@ -87,5 +87,18 @@ int main () {
   { 0xFE, 0xDC, 0xBA, 0x98, 0x76, 0x54, 0x32, 0x10 });
   test<float> ("float", "-1234.5", -1234.5F, { 0xC4, 0x9A, 0x50, 0x00 });
   test<double> ("double", "-1234.5", -1234.5, { 0xC0, 0x93, 0x4A, 0, 0, 0, 0, 0 });
+
+  // The size of a long double depends on the system: only there and back
+  for (const auto & o : orders) {
+    const int nb = sizeof (long double) / 2;
+    BufferedSlave slave (1);
+    Data<long double> data (-1234.5L), back;
+
+    data.setEndianness (o.endian);
+    back.setEndianness (o.endian);
+    CHECK (slave.setBlock (HoldingRegister, nb) == nb && slave.writeRegister (1, data) == nb);
+    CHECK (slave.readRegister (1, back) == nb && back.value() == -1234.5L);
+    CHECK (back.registers() == data.registers());
+  }
   return 0;
 }
