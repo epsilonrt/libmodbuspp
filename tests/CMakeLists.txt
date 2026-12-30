@@ -22,8 +22,8 @@ set(tests test-api test-byte-order test-data test-json test-serial-settings test
   test-tcp-clients test-server-safety test-router)
 if(UNIX)
   # They need pseudo-terminals
-  list(APPEND tests test-rtu-multi-slaves test-rtu-silence test-rtu-shared-line test-rtu-recovery
-    test-rtu-broadcast test-rtu-late-response)
+  list(APPEND tests test-rtu-silence test-rtu-shared-line test-rtu-recovery test-rtu-broadcast
+    test-rtu-late-response)
 endif()
 
 foreach(test ${tests})
@@ -69,13 +69,41 @@ if(MODBUSPP_WITH_STATIC)
   set_tests_properties(test-two-libmodbus PROPERTIES TIMEOUT 60)
 endif()
 
-# Tests with a slave on /dev/ttyUSB0 -------------------------------------------
-if(MODBUSPP_HARDWARE_TESTS)
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(UNITTESTPP REQUIRED IMPORTED_TARGET UnitTest++>=2.0.0)
-  foreach(test unit-test-device unit-test-server)
-    add_executable(${test} ${test}/main.cpp)
-    target_link_libraries(${test} PRIVATE modbuspp::modbuspp PkgConfig::UNITTESTPP)
-    add_test(NAME ${test} COMMAND ${test})
-  endforeach()
+# RTU master and server at both ends of a serial line --------------------------
+# Pseudo-terminals, or the two ports of MODBUSPP_TEST_PORTS: see serial-line.h
+set(line_tests unit-test-device unit-test-server test-rtu-multi-slaves)
+foreach(test ${line_tests})
+  add_executable(${test} ${test}/main.cpp)
+  target_link_libraries(${test} PRIVATE modbuspp::modbuspp)
+  add_test(NAME ${test} COMMAND ${test})
+endforeach()
+
+# The programs of the examples, against a simulated master or slave
+set(examples master/read-coils master/read-holding-data master/read-input-registers
+  master/report-slave-id master/rw-holding-json master/write-holding-data
+  router/router-json router/router-simple server/callback-server-json server/clock-server
+  server/clock-server-json server/simple-server-json)
+foreach(example ${examples})
+  get_filename_component(name ${example} NAME)
+  add_executable(${name} "${PROJECT_SOURCE_DIR}/examples/${example}/main.cpp")
+  target_link_libraries(${name} PRIVATE modbuspp::modbuspp)
+  list(APPEND example_names ${name})
+endforeach()
+set_target_properties(${example_names} PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+add_executable(test-examples test-examples/main.cpp)
+target_link_libraries(test-examples PRIVATE modbuspp::modbuspp)
+add_dependencies(test-examples ${example_names})
+foreach(mode tcp rtu)
+  add_test(NAME test-examples-${mode} COMMAND test-examples ${mode}
+    $<TARGET_FILE_DIR:read-coils> "${PROJECT_SOURCE_DIR}/examples")
+  list(APPEND line_tests test-examples-${mode})
+endforeach()
+
+# One at a time: they use the same serial ports, or the same TCP port
+set_tests_properties(${line_tests} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77
+  RESOURCE_LOCK serial-line)
+if(WIN32)
+  set_target_properties(unit-test-device unit-test-server test-rtu-multi-slaves test-examples PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 endif()
