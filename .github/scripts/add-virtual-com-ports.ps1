@@ -1,5 +1,5 @@
 # Adds two virtual COM ports, connected together, to a Windows machine of GitHub.
-# Usage: add-virtual-com-ports.ps1 COM8 COM9
+# Usage: add-virtual-com-ports.ps1 COM20 COM21
 # Driver: https://com0com.sourceforge.net, not for your own computer: this script
 # accepts its publisher without asking.
 param([string]$A, [string]$B)

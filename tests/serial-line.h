@@ -1,7 +1,7 @@
 // Two serial ports connected to each other, for the tests of the RTU mode.
 // Linux and macOS: two pseudo-terminals, without any hardware.
 // Everywhere: two real or virtual ports, connected together, with for example
-//   MODBUSPP_TEST_PORTS=/dev/ttyUSB0,/dev/ttyUSB1 or MODBUSPP_TEST_PORTS=COM8,COM9
+//   MODBUSPP_TEST_PORTS=/dev/ttyUSB0,/dev/ttyUSB1 or MODBUSPP_TEST_PORTS=COM20,COM21
 // This test code is in the public domain.
 #pragma once
 #include <atomic>

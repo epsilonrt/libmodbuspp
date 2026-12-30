@@ -315,11 +315,26 @@ namespace Modbus {
   // ---------------------------------------------------------------------------
 
   // ---------------------------------------------------------------------------
+  // The name that the system needs to open the port. Windows only opens the ports
+  // above COM9 with the prefix \\.\ in front of their name.
+  static std::string systemName (const std::string & port) {
+#ifdef _WIN32
+    if (port.size() > 4 && (port[0] == 'C' || port[0] == 'c') &&
+        (port[1] == 'O' || port[1] == 'o') && (port[2] == 'M' || port[2] == 'm') &&
+        port.find_first_not_of ("0123456789", 3) == std::string::npos) {
+
+      return "\\\\.\\" + port;
+    }
+#endif
+    return port;
+  }
+
+  // ---------------------------------------------------------------------------
   RtuLayer::Private::Private (const std::string & port, const std::string & settings) :
     NetLayer::Private (Rtu, port, settings, MODBUS_RTU_MAX_ADU_LENGTH) {
 
     // RTU MUST BE 8-bits
-    ctx = modbus_new_rtu (port.c_str(), RtuLayer::baud (settings),
+    ctx = modbus_new_rtu (systemName (port).c_str(), RtuLayer::baud (settings),
                           RtuLayer::parity (settings), 8,
                           RtuLayer::stop (settings));
     if (! ctx) {
