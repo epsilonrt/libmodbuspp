@@ -18,6 +18,8 @@
 #include <modbuspp/message.h>
 #include "rtulayer_p.h"
 #include "config.h"
+#include <algorithm>
+#include <stdexcept>
 
 namespace Modbus {
 
@@ -82,6 +84,53 @@ namespace Modbus {
       0x44, 0x84, 0x85, 0x45, 0x87, 0x47, 0x46, 0x86, 0x82, 0x42,
       0x43, 0x83, 0x41, 0x81, 0x80, 0x40
     };
+
+    // -------------------------------------------------------------------------
+    struct Settings {
+      int baud;
+      char parity;
+      int stop;
+    };
+
+    // -------------------------------------------------------------------------
+    // [baud][parity][stop], each part has a default value, any other text is
+    // refused: a wrong setting must not be silently replaced by another one.
+    static Settings parse (const std::string & settings) {
+      Settings s = { 19200, 'N', 2 };
+      const size_t digits = std::min (settings.find_first_not_of ("0123456789"),
+                                      settings.size());
+      size_t i = digits;
+      bool valid = true;
+
+      if (digits > 0) {
+
+        try {
+          s.baud = std::stoi (settings.substr (0, digits));
+          valid = s.baud > 0;
+        }
+        catch (const std::out_of_range &) {
+          valid = false;
+        }
+      }
+
+      if (i < settings.size() && std::string ("NEO").find (settings[i]) != std::string::npos) {
+
+        s.parity = settings[i++];
+        // 11 bits per character, as the Modbus specification requires
+        s.stop = s.parity == 'N' ? 2 : 1;
+        if (i < settings.size() && (settings[i] == '1' || settings[i] == '2')) {
+
+          s.stop = settings[i++] - '0';
+        }
+      }
+
+      if (! valid || i != settings.size()) {
+
+        throw std::invalid_argument ("Invalid serial settings \"" + settings +
+          "\", expected: baud rate, parity N, E or O, 1 or 2 stop bits, e.g. 38400E1");
+      }
+      return s;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -222,40 +271,22 @@ namespace Modbus {
   // ---------------------------------------------------------------------------
   // static
   int RtuLayer::baud (const std::string & settings) {
-    int b;
-    try {
-      b = std::stoi (settings);
-    }
-    catch (...) {
-      b = 19200;
-    }
-    return b;
+
+    return rtu::parse (settings).baud;
   }
 
   // ---------------------------------------------------------------------------
   // static
   char RtuLayer::parity (const std::string & settings) {
-    char p = 'N';
-    size_t s = settings.length();
 
-    if (s >= 2) {
-      char c = settings[s - 2];
-      if ( (c == 'E') || (c == 'O')) {
-        return c;
-      }
-    }
-    return p;
+    return rtu::parse (settings).parity;
   }
 
   // ---------------------------------------------------------------------------
   // static
   int RtuLayer::stop (const std::string & settings) {
 
-    if (parity (settings) == 'N') {
-
-      return 2;
-    }
-    return 1;
+    return rtu::parse (settings).stop;
   }
 
   // ---------------------------------------------------------------------------
