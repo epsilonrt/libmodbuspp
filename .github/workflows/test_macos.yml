@@ -1,0 +1,21 @@
+name: Test macOS
+
+on:
+  push:
+    branches: [ master, dev ]
+  pull_request:
+    branches: [ master, dev ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    uses: ./.github/workflows/ci_build.yml
+    with:
+      systems: |
+        [
+          { "name": "macOS", "runner": "macos-latest", "shell": "bash" }
+        ]

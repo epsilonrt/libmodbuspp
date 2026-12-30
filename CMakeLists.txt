@@ -18,11 +18,11 @@
 cmake_minimum_required (VERSION 3.16)
 
 project (MODBUSPP LANGUAGES C CXX)
-set (PROJECT_DESCRIPTION "Much more than a C++ wrapper for the libmodbus library")
+set (PROJECT_DESCRIPTION "C++ library for Modbus masters, servers and routers")
 set (PROJECT_DESCRIPTION_TEXT "\
-  A C++ wrapper for the libmodbus library, to send/receive data with a device which\n\
-  respects the Modbus protocol. This library can use a serial port or an\n\
-  Ethernet connection."
+  A C++ library to write Modbus masters (clients), servers (slaves) and routers,\n\
+  over serial lines (RTU) or Ethernet (TCP). They can be configured with JSON\n\
+  files. It includes its own patched copy of libmodbus."
 )
 
 # library for the Modbus protocol
