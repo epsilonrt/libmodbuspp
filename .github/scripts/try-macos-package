@@ -19,3 +19,5 @@ export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig
 c++ -std=c++11 tests/test-install/main.cpp -o "$tmp/pc" $(pkg-config --cflags --libs modbuspp)
 otool -L "$tmp/pc" | grep -F /usr/local/lib/libmodbuspp.1.dylib
 "$tmp/pc"
+
+man 3 Modbus_Master | col -b | grep -F "Modbus::Master - "
