@@ -1,14 +1,21 @@
 # libmodbuspp
 
-_Much more than a C++ wrapper for the libmodbus library_
+[![Release](https://img.shields.io/github/v/release/epsilonrt/libmodbuspp)](https://github.com/epsilonrt/libmodbuspp/releases)
+[![Test Linux](https://github.com/epsilonrt/libmodbuspp/actions/workflows/test_linux.yml/badge.svg?branch=master)](https://github.com/epsilonrt/libmodbuspp/actions/workflows/test_linux.yml)
+[![Test macOS](https://github.com/epsilonrt/libmodbuspp/actions/workflows/test_macos.yml/badge.svg?branch=master)](https://github.com/epsilonrt/libmodbuspp/actions/workflows/test_macos.yml)
+[![Test Windows](https://github.com/epsilonrt/libmodbuspp/actions/workflows/test_windows.yml/badge.svg?branch=master)](https://github.com/epsilonrt/libmodbuspp/actions/workflows/test_windows.yml)
+[![Build Linux Package](https://github.com/epsilonrt/libmodbuspp/actions/workflows/ci_package_linux.yml/badge.svg?branch=master)](https://github.com/epsilonrt/libmodbuspp/actions/workflows/ci_package_linux.yml)
+[![Build macOS Package](https://github.com/epsilonrt/libmodbuspp/actions/workflows/ci_package_macos.yml/badge.svg?branch=master)](https://github.com/epsilonrt/libmodbuspp/actions/workflows/ci_package_macos.yml)
+[![Documentation](https://github.com/epsilonrt/libmodbuspp/actions/workflows/doxygen-gh-pages.yml/badge.svg?branch=master)](https://github.com/epsilonrt/libmodbuspp/actions/workflows/doxygen-gh-pages.yml)
+
+_C++ library for Modbus masters, servers and routers_
 
 ## Abstract
 
-The libmodbuspp library provides a C++ overlay to [libmodbus](https://libmodbus.org/), 
-a wrapper, which includes its own copy of libmodbus. 
-libmodbuspp is a free software library to send/receive data according to the MODBUS protocol. 
-This library supports RTU (serial) and TCP (Ethernet) communications.
-libmodbuspp allows you to implement MODBUS servers and clients.
+A C++ library to write Modbus masters (clients), servers (slaves) and routers, 
+over serial lines (RTU) or Ethernet (TCP). They can be configured with JSON files.
+It includes its own patched copy of [libmodbus](https://libmodbus.org/).
+libmodbuspp is a free software library.
 libmodbuspp will be used in version 2 of the utility [mbpoll](https://github.com/epsilonrt/mbpoll).
 Like libmodbus, libmodbuspp is cross-platform and can be compiled on
 Gnu/Linux and other Unix, Windows™ and macOS™.
