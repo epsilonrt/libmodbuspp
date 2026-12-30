@@ -72,6 +72,11 @@ static void test (const char * type, const char * text, T value, const uint8_t (
 
 int main () {
 
+  // A single byte has no order. MSVC refused to compile SlaveReport<uint8_t>
+  CHECK (swapWords<uint8_t> (0x12) == 0x12);
+  CHECK (swapBytesInWords<uint8_t> (0x12) == 0x12);
+  CHECK (SlaveReport<uint8_t>().id() == 0);
+
   test<uint16_t> ("uint16", "4660", 0x1234, { 0x12, 0x34 });
   test<int16_t> ("int16", "-2", -2, { 0xFF, 0xFE });
   test<uint32_t> ("uint32", "305419896", 0x12345678, { 0x12, 0x34, 0x56, 0x78 });
