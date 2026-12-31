@@ -321,15 +321,16 @@ Modbus RTU requires a silence of 3.5 characters before each frame (1.75 ms above
 wait for it; the one included in libmodbuspp does. Only the missing part of the
 silence is waited for.
 
-### Late responses and broadcast requests of a master in RTU
+### Late responses and broadcast requests of a master
 
 If a slave responds after the response timeout, its response must not be taken for
-that of the next request. After a timeout, the master therefore waits for this late
+that of the next request. In TCP, the responses are numbered: the master skips the
+late ones. In RTU, after a timeout, the master waits for this late
 response before its next request, and discards it. This takes at most another
 response timeout (1 s at most), and nothing if the program has already waited for
 that long. Choose a response timeout longer than the slowest response.
 
-A write request to the address 0 (broadcast) has no response: the function returns
+In RTU, a write request to the address 0 (broadcast) has no response: the function returns
 after 200 ms, the time given to the slaves to execute it, or after the response
 timeout if it is shorter. Nothing tells whether a slave has executed it.
 

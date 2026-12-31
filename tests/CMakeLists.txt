@@ -19,7 +19,7 @@ cmake_minimum_required(VERSION 3.16)
 
 # Tests without any hardware ---------------------------------------------------
 set(tests test-api test-byte-order test-data test-json test-serial-settings test-tcp-loopback
-  test-tcp-clients test-server-safety test-router test-trace test-open-error)
+  test-tcp-clients test-server-safety test-router test-trace test-open-error test-tcp-late-response)
 if(UNIX)
   # They need pseudo-terminals
   list(APPEND tests test-rtu-silence test-rtu-shared-line test-rtu-recovery test-rtu-broadcast
@@ -36,6 +36,7 @@ if(WIN32)
   # These tests also open sockets themselves
   target_link_libraries(test-tcp-clients PRIVATE ws2_32)
   target_link_libraries(test-server-safety PRIVATE ws2_32)
+  target_link_libraries(test-tcp-late-response PRIVATE ws2_32)
   # Windows looks for the DLL in the directory of the program
   set_target_properties(${tests} modbuspp-shared PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
