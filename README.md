@@ -321,15 +321,16 @@ Modbus RTU requires a silence of 3.5 characters before each frame (1.75 ms above
 wait for it; the one included in libmodbuspp does. Only the missing part of the
 silence is waited for.
 
-### Late responses and broadcast requests of a master in RTU
+### Late responses and broadcast requests of a master
 
 If a slave responds after the response timeout, its response must not be taken for
-that of the next request. After a timeout, the master therefore waits for this late
+that of the next request. In TCP, the responses are numbered: the master skips the
+late ones. In RTU, after a timeout, the master waits for this late
 response before its next request, and discards it. This takes at most another
 response timeout (1 s at most), and nothing if the program has already waited for
 that long. Choose a response timeout longer than the slowest response.
 
-A write request to the address 0 (broadcast) has no response: the function returns
+In RTU, a write request to the address 0 (broadcast) has no response: the function returns
 after 200 ms, the time given to the slaves to execute it, or after the response
 timeout if it is shorter. Nothing tells whether a slave has executed it.
 
@@ -373,6 +374,40 @@ client may read a 32-bit value of which only one half is new. If this matters, u
 
 If a callback throws an exception, the server writes it on the standard error
 output and goes on. A callback may call `terminate()` or `close()`.
+
+### Why a connection fails
+
+If `open()` returns false, `openError()` gives the port or the host, and the reason:
+
+    /dev/ttyUSB0: Permission denied
+    plc1:502: Host or service not found
+
+For a router, it is that of the master that cannot be opened.
+
+### Messages of the debug mode
+
+They are written on the standard output and on the standard error. A program may
+receive them instead, one line at a time, for example for its log file:
+
+```cpp
+Modbus::setTraceHandler ([] (Modbus::TraceLevel level, const std::string & message) {
+  // level: TraceDebug, TraceWarning or TraceError
+  logfile << message << std::endl;
+});
+```
+
+This function may be called by several threads at the same time.
+
+### Direction of a RS485 driver
+
+If the adapter does not manage it, `RtuLayer::setRts()` uses the RTS signal of the
+port, and `RtuLayer::setCustomRts()` replaces this signal by a function, for example
+to drive a GPIO (not on Windows):
+
+```cpp
+mb.rtu().setCustomRts ([&gpio] (bool on) { gpio.write (on); });
+mb.rtu().setRts (Modbus::RtsUp); // true before sending, false after
+```
 
 ### The libmodbus included in libmodbuspp
 
@@ -442,6 +477,16 @@ In the `CMakeLists.txt` of your project:
 find_package(modbuspp CONFIG REQUIRED)
 target_link_libraries(my-program PRIVATE modbuspp::modbuspp) # or modbuspp::modbuspp-static
 ```
+
+You can also include the sources of libmodbuspp in your project, for example as a git
+submodule (`git submodule update --init --recursive`), with no library to install:
+
+```cmake
+add_subdirectory(3rdparty/libmodbuspp EXCLUDE_FROM_ALL)
+target_link_libraries(my-program PRIVATE modbuspp::modbuspp-static) # or modbuspp::modbuspp
+```
+
+The tests, the packages and the installation of libmodbuspp are then disabled.
 
 ### How To build an example ?
 

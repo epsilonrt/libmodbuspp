@@ -16,7 +16,6 @@
  */
 #include "modbuspp-prefix.h"
 #include <fstream>
-#include <iostream> // for debug
 #include <sstream>
 #include <vector>
 #ifdef _WIN32
@@ -28,6 +27,7 @@
 # include <unistd.h>
 #endif
 #include "server_p.h"
+#include "trace_p.h"
 #include "config.h"
 
 using json = nlohmann::json;
@@ -1017,12 +1017,12 @@ namespace Modbus {
       catch (const std::exception & e) {
 
         // An exception that leaves a thread stops the whole program
-        std::cerr << "libmodbuspp: exception in a server callback: " << e.what() << std::endl;
+        trace (TraceError, std::string ("libmodbuspp: exception in a server callback: ") + e.what());
         rc = 0;
       }
       catch (...) {
 
-        std::cerr << "libmodbuspp: exception in a server callback" << std::endl;
+        trace (TraceError, "libmodbuspp: exception in a server callback");
         rc = 0;
       }
       if (rc < 0) {

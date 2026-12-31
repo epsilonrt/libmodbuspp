@@ -19,11 +19,11 @@ cmake_minimum_required(VERSION 3.16)
 
 # Tests without any hardware ---------------------------------------------------
 set(tests test-api test-byte-order test-data test-json test-serial-settings test-tcp-loopback
-  test-tcp-clients test-server-safety test-router)
+  test-tcp-clients test-server-safety test-router test-trace test-open-error test-tcp-late-response)
 if(UNIX)
   # They need pseudo-terminals
   list(APPEND tests test-rtu-silence test-rtu-shared-line test-rtu-recovery test-rtu-broadcast
-    test-rtu-late-response)
+    test-rtu-late-response test-rtu-rts)
 endif()
 
 foreach(test ${tests})
@@ -36,9 +36,10 @@ if(WIN32)
   # These tests also open sockets themselves
   target_link_libraries(test-tcp-clients PRIVATE ws2_32)
   target_link_libraries(test-server-safety PRIVATE ws2_32)
+  target_link_libraries(test-tcp-late-response PRIVATE ws2_32)
   # Windows looks for the DLL in the directory of the program
   set_target_properties(${tests} modbuspp-shared PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 endif()
 
 # A program that also uses the original libmodbus, without our patches ----------
@@ -90,7 +91,7 @@ foreach(example ${examples})
   list(APPEND example_names ${name})
 endforeach()
 set_target_properties(${example_names} PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+  RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 add_executable(test-examples test-examples/main.cpp)
 target_link_libraries(test-examples PRIVATE modbuspp::modbuspp)
 add_dependencies(test-examples ${example_names})
@@ -105,5 +106,5 @@ set_tests_properties(${line_tests} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77
   RESOURCE_LOCK serial-line)
 if(WIN32)
   set_target_properties(unit-test-device unit-test-server test-rtu-multi-slaves test-examples PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 endif()

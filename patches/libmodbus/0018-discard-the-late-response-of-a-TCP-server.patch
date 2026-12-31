@@ -1,0 +1,203 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@epsilonrt.fr>
+Date: Thu, 31 Dec 2026 18:52:05 +0100
+Subject: [PATCH] discard the late response of a TCP server
+
+A response received after the timeout stayed in the socket: the next request
+read it, failed with "Invalid data" because of its transaction ID, and left its
+own response for the following one. All the next requests failed, until the
+connection was opened again. The master now remembers the last requests without
+response, and skips their responses if they come. The rest of a damaged response
+is discarded before the next request.
+
+Signed-off-by: epsilonrt <epsilonrt@epsilonrt.fr>
+---
+ src/modbus-private.h | 11 ++++++
+ src/modbus.c         | 79 ++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 90 insertions(+)
+
+diff --git a/src/modbus-private.h b/src/modbus-private.h
+index a7d2c4d..20f4e95 100644
+--- a/src/modbus-private.h
++++ b/src/modbus-private.h
+@@ -7,6 +7,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: late response of an RTU slave
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: no response to a broadcast request
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-31: late response of a TCP server
+  */
+ 
+ #ifndef MODBUS_PRIVATE_H
+@@ -128,6 +129,9 @@ typedef enum {
+     _RTU_LINE_LATE_RESPONSE
+ } rtu_line_t;
+ 
++/* Number of late responses that a TCP client remembers */
++#define _TCP_LATE_MAX 16
++
+ struct _modbus {
+     /* Slave address */
+     int slave;
+@@ -145,6 +149,13 @@ struct _modbus {
+     int ignored_slave;
+     /* RTU only: what to do before the next frame is sent */
+     rtu_line_t rtu_line;
++    /* TCP only: transaction ID of the last request, and those of the requests
++       whose response has not been received: it may be late */
++    int last_tid;
++    int late_tids[_TCP_LATE_MAX];
++    int nb_late_tids;
++    /* TCP only: the rest of a damaged response may still be there */
++    int tcp_dirty;
+     const modbus_backend_t *backend;
+     void *backend_data;
+ };
+diff --git a/src/modbus.c b/src/modbus.c
+index f4883c1..b419d60 100644
+--- a/src/modbus.c
++++ b/src/modbus.c
+@@ -14,6 +14,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: late response of an RTU slave
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: no response to a broadcast request
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-31: tell why a connection fails
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-31: late response of a TCP server
+  */
+ 
+ #include <errno.h>
+@@ -187,6 +188,42 @@ static unsigned int compute_response_length_from_request(modbus_t *ctx, uint8_t
+ }
+ 
+ /* Sends a request/response */
++/* Removes a transaction ID from the list of the late responses. Returns TRUE if
++   it was there. */
++static int _forget_late_response(modbus_t *ctx, int tid)
++{
++    int i;
++
++    for (i = 0; i < ctx->nb_late_tids; i++) {
++        if (ctx->late_tids[i] == tid) {
++            ctx->nb_late_tids--;
++            memmove(ctx->late_tids + i,
++                    ctx->late_tids + i + 1,
++                    (ctx->nb_late_tids - i) * sizeof(int));
++            return TRUE;
++        }
++    }
++    return FALSE;
++}
++
++/* The response to the last TCP request has not been received */
++static void _expect_late_response(modbus_t *ctx, int msg_length)
++{
++    if (ctx->backend->backend_type != _MODBUS_BACKEND_TYPE_TCP) {
++        return;
++    }
++    if (msg_length > 0) {
++        ctx->tcp_dirty = TRUE;
++    } else if (ctx->last_tid >= 0) {
++        if (ctx->nb_late_tids == _TCP_LATE_MAX) {
++            /* The oldest one will certainly never come */
++            _forget_late_response(ctx, ctx->late_tids[0]);
++        }
++        ctx->late_tids[ctx->nb_late_tids++] = ctx->last_tid;
++        ctx->last_tid = -1;
++    }
++}
++
+ static int send_msg(modbus_t *ctx, uint8_t *msg, int msg_length)
+ {
+     int rc;
+@@ -194,6 +231,13 @@ static int send_msg(modbus_t *ctx, uint8_t *msg, int msg_length)
+ 
+     msg_length = ctx->backend->send_msg_pre(msg, msg_length);
+ 
++    if (ctx->backend->backend_type == _MODBUS_BACKEND_TYPE_TCP) {
++        if (ctx->tcp_dirty) {
++            modbus_flush(ctx);
++            ctx->tcp_dirty = FALSE;
++        }
++    }
++
+     if (ctx->debug) {
+         for (i = 0; i < msg_length; i++)
+             printf("[%.2X]", msg[i]);
+@@ -242,6 +286,13 @@ static int send_msg(modbus_t *ctx, uint8_t *msg, int msg_length)
+         }
+     } while ((ctx->error_recovery & MODBUS_ERROR_RECOVERY_LINK) && rc == -1);
+ 
++    if (ctx->backend->backend_type == _MODBUS_BACKEND_TYPE_TCP) {
++        /* After the loop, which may have opened the connection again */
++        ctx->last_tid = ctx->backend->get_response_tid(msg);
++        /* The program may give the same one to all its requests */
++        _forget_late_response(ctx, ctx->last_tid);
++    }
++
+     if (rc > 0 && rc != msg_length) {
+         errno = EMBBADDATA;
+         return -1;
+@@ -498,6 +549,9 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+     while (length_to_read != 0) {
+         rc = ctx->backend->select(ctx, &rset, p_tv, length_to_read);
+         if (rc == -1) {
++            if (msg_type == MSG_CONFIRMATION && errno == ETIMEDOUT) {
++                _expect_late_response(ctx, msg_length);
++            }
+             _error_print(ctx, "select");
+             if (ctx->error_recovery & MODBUS_ERROR_RECOVERY_LINK) {
+ #ifdef _WIN32
+@@ -599,6 +653,7 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+                 length_to_read = compute_data_length_after_meta(ctx, msg, msg_type);
+                 if ((msg_length + length_to_read) > ctx->backend->max_adu_length) {
+                     ctx->rtu_line = _RTU_LINE_DIRTY;
++                    ctx->tcp_dirty = msg_type == MSG_CONFIRMATION;
+                     errno = EMBBADDATA;
+                     _error_print(ctx, "too many data");
+                     return -1;
+@@ -646,6 +701,23 @@ int _modbus_receive_msg(modbus_t *ctx, uint8_t *msg, msg_type_t msg_type)
+             }
+         }
+ 
++        if (length_to_read == 0 && msg_type == MSG_CONFIRMATION &&
++            ctx->nb_late_tids > 0 &&
++            _forget_late_response(ctx, ctx->backend->get_response_tid(msg))) {
++            /* Response to a previous request, that had failed: waits for the
++               right one */
++            if (ctx->debug) {
++                printf("\nLate response discarded\n");
++            }
++            msg_length = 0;
++            step = _STEP_FUNCTION;
++            length_to_read = ctx->backend->header_length + 1;
++            tv.tv_sec = ctx->response_timeout.tv_sec;
++            tv.tv_usec = ctx->response_timeout.tv_usec;
++            p_tv = &tv;
++            continue;
++        }
++
+         if (length_to_read > 0 &&
+             (ctx->byte_timeout.tv_sec > 0 || ctx->byte_timeout.tv_usec > 0)) {
+             /* If there is no character in the buffer, the allowed timeout
+@@ -2148,6 +2220,9 @@ void _modbus_init_common(modbus_t *ctx)
+ 
+     ctx->ignored_slave = -1;
+     ctx->rtu_line = _RTU_LINE_CLEAN;
++    ctx->last_tid = -1;
++    ctx->nb_late_tids = 0;
++    ctx->tcp_dirty = FALSE;
+ }
+ 
+ /* Define the slave number */
+@@ -2324,6 +2399,10 @@ int modbus_connect(modbus_t *ctx)
+         return -1;
+     }
+ 
++    /* The late responses are lost with the previous connection */
++    ctx->last_tid = -1;
++    ctx->nb_late_tids = 0;
++    ctx->tcp_dirty = FALSE;
+     return ctx->backend->connect(ctx);
+ }
+ 
+-- 
+2.39.5
+

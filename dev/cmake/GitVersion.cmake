@@ -40,13 +40,22 @@ function(GetGitVersion _prefix)
     set (ret 0)
   elseif(GIT_FOUND)
     # Only the repository of the sources: CMake may be run from elsewhere, and a copy
-    # without git history must not take the version of the repository around it
-    get_filename_component(parent "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
-    execute_process(COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${parent}"
-        ${GIT_EXECUTABLE} describe
+    # without git history must not take the version of the repository around it. The
+    # prefix is empty at the root of a repository. GIT_CEILING_DIRECTORIES would do it
+    # too, but the git of MSYS2 takes the colon of D:/ for a separator.
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --show-prefix
       WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-      RESULT_VARIABLE ret OUTPUT_VARIABLE str OUTPUT_STRIP_TRAILING_WHITESPACE 
+      RESULT_VARIABLE ret OUTPUT_VARIABLE prefix OUTPUT_STRIP_TRAILING_WHITESPACE
       ERROR_QUIET)
+    if(ret EQUAL 0 AND NOT prefix STREQUAL "")
+      set(ret 1)
+    endif()
+    if(ret EQUAL 0)
+      execute_process(COMMAND ${GIT_EXECUTABLE} describe
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        RESULT_VARIABLE ret OUTPUT_VARIABLE str OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+    endif()
   endif()
   
   if(NOT ret EQUAL 0)

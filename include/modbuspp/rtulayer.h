@@ -16,6 +16,7 @@
  */
 #pragma once
 
+#include <functional>
 #include <modbuspp/netlayer.h>
 
 namespace Modbus {
@@ -172,6 +173,24 @@ namespace Modbus {
        * @sa setRts()
        */
       bool setCustomRts (CustomRts callback);
+
+      /**
+       * @brief Replace the control of the RTS signal by a function object
+       *
+       * As above, with a function that may keep its own data, e.g. the GPIO to use:
+       * @code
+       * mb.rtu().setCustomRts ([&gpio] (bool on) { gpio.write (on); });
+       * mb.rtu().setRts (RtsUp);
+       * @endcode
+       * It is called by the threads that use the device. Its exceptions are ignored.
+       *
+       * @param callback function that receives true before sending, false after, or the
+       * opposite with @b RtsDown
+       * @return true if successful.
+       * Otherwise it shall return false and set errno, to @b ENOTSUP if the
+       * system has no RTS control (Windows).
+       */
+      bool setCustomRts (std::function<void (bool on)> callback);
 
       /**
        * @overload

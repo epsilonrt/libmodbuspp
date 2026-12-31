@@ -19,11 +19,72 @@
 #include "rtulayer_p.h"
 #include "config.h"
 #include <algorithm>
+#include <map>
+#include <mutex>
 #include <stdexcept>
 
 namespace Modbus {
 
   namespace rtu {
+
+    // -------------------------------------------------------------------------
+    // The function of libmodbus has no parameter for the data of the user: finds the
+    // function object from the context
+    class RtsCallbacks {
+      public:
+        typedef std::function<void (bool)> Callback;
+
+        // Never destroyed: a device may be destroyed after it, at the end of the program
+        static RtsCallbacks & instance() {
+          static RtsCallbacks * callbacks = new RtsCallbacks;
+
+          return *callbacks;
+        }
+        void set (modbus_t * ctx, Callback callback) {
+          std::lock_guard<std::mutex> lock (mutex);
+
+          map[ctx].swap (callback);
+        }
+        void remove (modbus_t * ctx) {
+          Callback callback; // destroyed after the unlock
+          std::lock_guard<std::mutex> lock (mutex);
+          const auto it = map.find (ctx);
+
+          if (it != map.end()) {
+
+            callback.swap (it->second);
+            map.erase (it);
+          }
+        }
+        Callback get (modbus_t * ctx) {
+          std::lock_guard<std::mutex> lock (mutex);
+          const auto it = map.find (ctx);
+
+          return it != map.end() ? it->second : Callback();
+        }
+
+      private:
+        std::mutex mutex;
+        std::map<modbus_t *, Callback> map;
+    };
+
+    // -------------------------------------------------------------------------
+    static void callRts (modbus_t * ctx, int on) {
+      const int savedErrno = errno;
+
+      try {
+        const RtsCallbacks::Callback callback = RtsCallbacks::instance().get (ctx);
+
+        if (callback) {
+
+          callback (on != 0);
+        }
+      }
+      catch (...) {
+        // libmodbus is written in C: an exception cannot go through it
+      }
+      errno = savedErrno;
+    }
 
     // -------------------------------------------------------------------------
     const uint8_t CrcHiTable[] = {
@@ -202,7 +263,29 @@ namespace Modbus {
   bool RtuLayer::setCustomRts (CustomRts callback) {
     PIMP_D (RtuLayer);
 
-    return modbus_rtu_set_custom_rts (d->ctx, callback) == 0;
+    if (modbus_rtu_set_custom_rts (d->ctx, callback) != 0) {
+
+      return false;
+    }
+    rtu::RtsCallbacks::instance().remove (d->ctx);
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  bool RtuLayer::setCustomRts (std::function<void (bool on)> callback) {
+    PIMP_D (RtuLayer);
+
+    if (!callback) {
+
+      errno = EINVAL;
+      return false;
+    }
+    if (modbus_rtu_set_custom_rts (d->ctx, rtu::callRts) != 0) {
+
+      return false;
+    }
+    rtu::RtsCallbacks::instance().set (d->ctx, callback);
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -327,6 +410,12 @@ namespace Modbus {
     }
 #endif
     return port;
+  }
+
+  // ---------------------------------------------------------------------------
+  RtuLayer::Private::~Private() {
+
+    rtu::RtsCallbacks::instance().remove (ctx);
   }
 
   // ---------------------------------------------------------------------------

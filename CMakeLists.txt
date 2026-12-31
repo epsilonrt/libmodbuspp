@@ -27,7 +27,13 @@ set (PROJECT_DESCRIPTION_TEXT "\
 
 # library for the Modbus protocol
 
-string(TOLOWER ${CMAKE_PROJECT_NAME} PROJECT_NAME)
+string(TOLOWER ${PROJECT_NAME} PROJECT_NAME)
+
+# OFF when another project includes this one with add_subdirectory()
+set(MODBUSPP_IS_TOP_LEVEL OFF)
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+  set(MODBUSPP_IS_TOP_LEVEL ON)
+endif()
 
 # Appends the cmake/modules path to MAKE_MODULE_PATH variable.
 set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/dev/cmake" "${CMAKE_CURRENT_BINARY_DIR}" ${CMAKE_MODULE_PATH})
@@ -35,7 +41,7 @@ set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/dev/cmake" "${CMAKE_CURRENT_B
 # Set a default build type if none was specified
 set(default_build_type "Release")
  
-if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+if(MODBUSPP_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   message(STATUS "Setting build type to '${default_build_type}' as none was specified.")
   set(CMAKE_BUILD_TYPE "${default_build_type}" CACHE
       STRING "Choose the type of build." FORCE)
@@ -44,8 +50,14 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     "Debug" "Release" "MinSizeRel" "RelWithDebInfo")
 endif()
 
-set (MODBUSPP_WITH_STATIC 0 CACHE BOOL "Enable building static libraries.")
-set (MODBUSPP_UNIT_TESTS 1 CACHE BOOL "Enable building unit tests.")
+# In another project: the static library too, but no test and nothing to install
+if(MODBUSPP_IS_TOP_LEVEL)
+  option(MODBUSPP_WITH_STATIC "Enable building static libraries." OFF)
+else()
+  option(MODBUSPP_WITH_STATIC "Enable building static libraries." ON)
+endif()
+option(MODBUSPP_UNIT_TESTS "Enable building unit tests." ${MODBUSPP_IS_TOP_LEVEL})
+option(MODBUSPP_INSTALL "Install the library and its development files." ${MODBUSPP_IS_TOP_LEVEL})
 
 # Offer the user the choice of overriding the installation directories
 set(INSTALL_LIB_DIR lib CACHE PATH "Installation directory for libraries")
@@ -95,12 +107,16 @@ else()
   endif()
 endif()
 
+# Included as <modbuspp/version.h>, like once installed: the project that includes this
+# one may have its own version.h or config.h
+set(MODBUSPP_GENERATED_DIR "${LIBMODBUS_HEADERS_DIR}/modbuspp")
+
 include (GitVersion)
 GetGitVersion(MODBUSPP_VERSION)
 set(MODBUSPP_VERSION
   ${MODBUSPP_VERSION_MAJOR}.${MODBUSPP_VERSION_MINOR}.${MODBUSPP_VERSION_PATCH})
 configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/version.h.in
-                ${CMAKE_CURRENT_BINARY_DIR}/version.h @ONLY)
+                ${MODBUSPP_GENERATED_DIR}/version.h @ONLY)
 
 include(CheckSymbolExists)
 check_symbol_exists(TIOCSRS485 sys/ioctl.h MODBUSPP_HAVE_TIOCRS485)
@@ -111,7 +127,7 @@ set(MODBUSPP_HAVE_RTU_MULTI_SLAVES 1)
 
 # After the checks above, which set its values
 configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/config.h.in
-                ${CMAKE_CURRENT_BINARY_DIR}/config.h @ONLY)
+                ${MODBUSPP_GENERATED_DIR}/config.h @ONLY)
 
 set (MODBUSPP_SRC_DIR ${PROJECT_SOURCE_DIR}/src)
 set (MODBUSPP_INC_DIR ${PROJECT_SOURCE_DIR}/include)
@@ -124,13 +140,15 @@ set (MODBUSPP_INSTALL_DATA_DIR "${INSTALL_DATA_DIR}/modbuspp")
 message (STATUS "Building for ${CMAKE_SYSTEM_PROCESSOR} architecture.")
 
 # uninstall target
-configure_file(
+if(MODBUSPP_IS_TOP_LEVEL)
+  configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake_uninstall.cmake.in"
     "${CMAKE_CURRENT_BINARY_DIR}/cmake_uninstall.cmake"
     IMMEDIATE @ONLY)
-add_custom_target(uninstall
+  add_custom_target(uninstall
     COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_BINARY_DIR}/cmake_uninstall.cmake)
-                  
+endif()
+
 # Suppress GCC warnings
 # See https://gcc.gnu.org/gcc-7/changes.html
 # On ARM targets (arm*-*-*), a bug introduced in GCC 5 that affects conformance 
@@ -144,11 +162,25 @@ if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   add_compile_options(-Wno-psabi)
 endif()
 
-if (UNIX AND NOT APPLE)
+if (MODBUSPP_INSTALL AND UNIX AND NOT APPLE)
   add_subdirectory (dev)
 endif()
 add_subdirectory (lib)
 add_subdirectory (doc)
+
+if (MODBUSPP_UNIT_TESTS)
+  include(CTest)
+  enable_testing()
+  add_subdirectory (tests)
+endif()
+
+if (MODBUSPP_WITH_DOXYGEN_DOC)
+  add_dependencies(modbuspp-shared doc)
+endif()
+
+if (NOT MODBUSPP_INSTALL)
+  return()
+endif()
 
 # CMake Package ----------------------------------------------------------------
 
@@ -188,16 +220,6 @@ install (FILES ${CMAKE_CURRENT_BINARY_DIR}/modbuspp.pc
   DESTINATION "${INSTALL_LIB_DIR}/pkgconfig"
   COMPONENT dev)
 
-if (MODBUSPP_UNIT_TESTS)
-  include(CTest)
-  enable_testing()
-  add_subdirectory (tests)
-endif()
-
-if (MODBUSPP_WITH_DOXYGEN_DOC)
-  add_dependencies(modbuspp-shared doc)
-endif()
-
 # Install the modbuspp licence files
 install(FILES
   "${PROJECT_SOURCE_DIR}/COPYING.LESSER"
@@ -209,8 +231,8 @@ install(FILES
 
 install ( DIRECTORY "${MODBUSPP_INC_DIR}/" 
           DESTINATION "${INSTALL_INCLUDE_DIR}" COMPONENT dev)
-install ( FILES ${CMAKE_CURRENT_BINARY_DIR}/config.h 
-          ${CMAKE_CURRENT_BINARY_DIR}/version.h 
+install ( FILES ${MODBUSPP_GENERATED_DIR}/config.h
+          ${MODBUSPP_GENERATED_DIR}/version.h
           DESTINATION "${INSTALL_INCLUDE_DIR}/${PROJECT_NAME}" COMPONENT dev)
 install ( FILES ${LIBMODBUS_PUBLIC_HEADERS}
           DESTINATION "${INSTALL_INCLUDE_DIR}/${PROJECT_NAME}/libmodbus" COMPONENT dev)
@@ -226,7 +248,7 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_NAME} - ${PROJECT_DESCRIPTION}"
 set(CPACK_RESOURCE_FILE_LICENSE "${PROJECT_SOURCE_DIR}/COPYING.LESSER")
 
 # Only the Debian packages are supported
-if (NOT UNIX OR APPLE)
+if (NOT MODBUSPP_IS_TOP_LEVEL OR NOT UNIX OR APPLE)
   return()
 endif()
 set(CPACK_GENERATOR "DEB")

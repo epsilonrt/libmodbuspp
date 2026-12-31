@@ -22,17 +22,13 @@ set (MODBUSPP_WITH_DOXYGEN_DOC 0 CACHE BOOL "Enable build of the documentation")
 
 # set packaging dir
 if(NOT CPACK_PACKAGE_DIRECTORY)
-  set(CPACK_PACKAGE_DIRECTORY ${CMAKE_BINARY_DIR}/packages)
-endif()
-
-if("${CMAKE_PROJECT_NAME}" STREQUAL "Project")
-  set(PROJECT_SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/..)
+  set(CPACK_PACKAGE_DIRECTORY ${PROJECT_BINARY_DIR}/packages)
 endif()
 
 if (MODBUSPP_WITH_DOXYGEN_DOC)
 
   find_package(Doxygen REQUIRED)
-  set(DOXYGEN_FILE ${CMAKE_BINARY_DIR}/Doxyfile)
+  set(DOXYGEN_FILE ${PROJECT_BINARY_DIR}/Doxyfile)
 
   set(DOXYGEN_INPUT_LIST 
     ${PROJECT_SOURCE_DIR}/README.md
@@ -65,7 +61,7 @@ if (MODBUSPP_WITH_DOXYGEN_DOC)
 
   #message("DOXYGEN_INPUT=${DOXYGEN_INPUT}")
 
-  configure_file(Doxyfile.in ${CMAKE_BINARY_DIR}/Doxyfile @ONLY)
+  configure_file(Doxyfile.in ${PROJECT_BINARY_DIR}/Doxyfile @ONLY)
 
   add_custom_target(html
     COMMAND ${CMAKE_COMMAND} -E echo_append "Building API Documentation..."
@@ -81,11 +77,11 @@ if (MODBUSPP_WITH_DOXYGEN_DOC)
   #message("INSTALL_DATA_DIR=${INSTALL_DATA_DIR}")
 
   # API documentation
-  install(DIRECTORY ${CMAKE_BINARY_DIR}/html/
+  install(DIRECTORY ${PROJECT_BINARY_DIR}/html/
           DESTINATION ${MODBUSPP_INSTALL_DOC_DIR}/api-manual COMPONENT doc)
   
   # manpages
-  install(DIRECTORY ${CMAKE_BINARY_DIR}/man/
+  install(DIRECTORY ${PROJECT_BINARY_DIR}/man/
           DESTINATION ${INSTALL_DATA_DIR}/man 
           COMPONENT doc
           FILES_MATCHING PATTERN "Modbus_*.3")

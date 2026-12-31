@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@epsilonrt.fr>
+Date: Thu, 31 Dec 2026 18:37:57 +0100
+Subject: [PATCH] apply the RTS mode when the serial port is opened
+
+The driver sets RTS at each opening, so a RTS mode chosen before the opening
+kept the RS485 bus until the end of the first request. The same happened to a
+port opened again by the link recovery.
+
+Signed-off-by: epsilonrt <epsilonrt@epsilonrt.fr>
+---
+ src/modbus-rtu.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index 42eea8e..d405311 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -14,6 +14,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: no response to a broadcast request
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: silence of 3.5 characters of 11 bits at least
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: refuse a baud rate that the port cannot use
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-31: RTS mode chosen before the opening
+  */
+ 
+ #include <errno.h>
+@@ -1221,6 +1222,13 @@ static int _modbus_rtu_connect(modbus_t *ctx)
+     }
+ #endif
+ 
++#if HAVE_DECL_TIOCM_RTS
++    if (ctx_rtu->rts != MODBUS_RTU_RTS_NONE) {
++        /* The driver of the port has just set RTS: don't keep the bus */
++        ctx_rtu->set_rts(ctx, ctx_rtu->rts != MODBUS_RTU_RTS_UP);
++    }
++#endif
++
+     _modbus_rtu_discard_old_bytes(ctx);
+     return 0;
+ }
+-- 
+2.39.5
+

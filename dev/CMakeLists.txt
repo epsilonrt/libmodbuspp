@@ -19,11 +19,7 @@ cmake_minimum_required(VERSION 3.16)
 
 # set packaging dir
 if(NOT CPACK_PACKAGE_DIRECTORY)
-  set(CPACK_PACKAGE_DIRECTORY ${CMAKE_BINARY_DIR}/packages)
-endif()
-
-if("${CMAKE_PROJECT_NAME}" STREQUAL "Project")
-  set(PROJECT_SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/..)
+  set(CPACK_PACKAGE_DIRECTORY ${PROJECT_BINARY_DIR}/packages)
 endif()
 
 install (DIRECTORY codelite/executable-modbuspp 
