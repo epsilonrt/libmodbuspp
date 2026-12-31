@@ -90,6 +90,12 @@ jobs:
         export PATH="$PWD/install/bin:$PATH"
         ctest --test-dir build-user -C Release --output-on-failure --verbose
 
+    - name: Use the sources in another project
+      run: |
+        cmake -S tests/test-subproject -B build-subproject -DCMAKE_BUILD_TYPE=Release
+        cmake --build build-subproject --config Release --parallel 4
+        ctest --test-dir build-subproject -C Release --output-on-failure
+
     - name: Build the examples
       run: |
         cmake -S examples -B build-examples -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install"

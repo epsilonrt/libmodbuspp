@@ -443,6 +443,16 @@ find_package(modbuspp CONFIG REQUIRED)
 target_link_libraries(my-program PRIVATE modbuspp::modbuspp) # or modbuspp::modbuspp-static
 ```
 
+You can also include the sources of libmodbuspp in your project, for example as a git
+submodule (`git submodule update --init --recursive`), with no library to install:
+
+```cmake
+add_subdirectory(3rdparty/libmodbuspp EXCLUDE_FROM_ALL)
+target_link_libraries(my-program PRIVATE modbuspp::modbuspp-static) # or modbuspp::modbuspp
+```
+
+The tests, the packages and the installation of libmodbuspp are then disabled.
+
 ### How To build an example ?
 
 Here is a complete example that can be compiled without error:
