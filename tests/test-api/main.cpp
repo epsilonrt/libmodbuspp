@@ -36,6 +36,20 @@ int main () {
 #endif
   CHECK (!rtu.rtu().setCustomRts (nullptr));
 
+  // With the data of the user. setRts() calls the function.
+  std::vector<bool> levels;
+  ok = rtu.rtu().setCustomRts ([&levels] (bool on) { levels.push_back (on); });
+#ifdef _WIN32
+  CHECK (!ok && errno == ENOTSUP);
+#else
+  CHECK (ok && rtu.rtu().setRts (RtsUp) && rtu.rtu().setRts (RtsDown));
+  CHECK (levels == std::vector<bool> ({ false, true }));
+  // Its exceptions do not go through libmodbus
+  CHECK (rtu.rtu().setCustomRts ([] (bool) { throw std::runtime_error ("rts"); }));
+  CHECK (rtu.rtu().setRts (RtsUp));
+#endif
+  CHECK (!rtu.rtu().setCustomRts (std::function<void (bool)>()));
+
   // CRC of the example of the Modbus specification
   const uint8_t frame[] = { 0x02, 0x07 };
   CHECK (RtuLayer::crc16 (frame, 2) == 0x4112);

@@ -397,6 +397,17 @@ Modbus::setTraceHandler ([] (Modbus::TraceLevel level, const std::string & messa
 
 This function may be called by several threads at the same time.
 
+### Direction of a RS485 driver
+
+If the adapter does not manage it, `RtuLayer::setRts()` uses the RTS signal of the
+port, and `RtuLayer::setCustomRts()` replaces this signal by a function, for example
+to drive a GPIO (not on Windows):
+
+```cpp
+mb.rtu().setCustomRts ([&gpio] (bool on) { gpio.write (on); });
+mb.rtu().setRts (Modbus::RtsUp); // true before sending, false after
+```
+
 ### The libmodbus included in libmodbuspp
 
 The libmodbus of the system, if there is one, is neither used nor modified.
