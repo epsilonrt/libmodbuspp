@@ -46,10 +46,12 @@ namespace Modbus {
       }
       int defaultSlave (int addr) const;
       virtual bool isConnected () const;
+      std::string linkName() const; // the port, or host:service
       void printError (const char * what = nullptr) const;
 
       Device * const q_ptr;
       bool isOpen;
+      std::string openError; // reason of the last failure of open()
       NetLayer * backend;
       bool recoveryLink;
       bool debug;

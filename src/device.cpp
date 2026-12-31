@@ -19,11 +19,10 @@
 #include <modbuspp/tcplayer.h>
 #include <modbuspp/message.h>
 #include "device_p.h"
+#include "trace_p.h"
 #include "config.h"
 #include <chrono>
 #include <thread>
-// for debug purposes
-#include <iostream> 
 #include <sstream>
 #include <iomanip>
 
@@ -86,10 +85,24 @@ namespace Modbus {
       if (!isOpen()) {
         PIMP_D (Device);
 
+        d->openError.clear();
         d->isOpen = d->open();
+        if (!d->isOpen && d->openError.empty()) {
+          const int savedErrno = errno;
+
+          d->openError = d->linkName() + ": " + modbus_strerror (savedErrno);
+          errno = savedErrno;
+        }
       }
     }
     return isOpen();
+  }
+
+  // ---------------------------------------------------------------------------
+  std::string Device::openError() const {
+    PIMP_D (const Device);
+
+    return isValid() ? d->openError : std::string ("No backend !");
   }
 
   // ---------------------------------------------------------------------------
@@ -398,8 +411,10 @@ namespace Modbus {
 
       if (d->debug) {
 
-        msg->print (std::cout, '[', ']');
-        std::cout << std::endl;
+        std::ostringstream oss;
+
+        msg->print (oss, '[', ']');
+        trace (TraceDebug, oss.str());
       }
 
       do {
@@ -506,9 +521,10 @@ namespace Modbus {
       }
       if (debug) {
         std::ostringstream oss;
-        std::cout << "----=== [" << jsonfile << "] ===----" << std::endl;
-        oss << std::setw (2) << j;
-        std::cout << oss.str() << std::endl << std::endl;
+
+        oss << "----=== [" << jsonfile << "] ===----" << std::endl;
+        oss << std::setw (2) << j << std::endl;
+        trace (TraceDebug, oss.str());
       }
 
     }
@@ -558,9 +574,12 @@ namespace Modbus {
 
       if (rtu.stop() != (rtu.parity() == 'N' ? 2 : 1)) {
 
-        std::cerr << "WARNING " << rtu.port() << ": 8" << rtu.parity() << rtu.stop()
-                  << " does not follow the Modbus specification, which requires 8"
-                  << rtu.parity() << (rtu.parity() == 'N' ? 2 : 1) << std::endl;
+        std::ostringstream oss;
+
+        oss << "WARNING " << rtu.port() << ": 8" << rtu.parity() << rtu.stop()
+            << " does not follow the Modbus specification, which requires 8"
+            << rtu.parity() << (rtu.parity() == 'N' ? 2 : 1);
+        trace (TraceWarning, oss.str());
       }
     }
 
@@ -599,16 +618,29 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
+  std::string Device::Private::linkName() const {
+
+    if (backend->net() == Tcp) {
+      const std::string & host = backend->connection();
+      const std::string node = host.empty() ? std::string ("*") : host;
+
+      return (node.find (':') == std::string::npos ? node : "[" + node + "]")
+             + ":" + backend->settings();
+    }
+    return backend->connection();
+  }
+
+  // ---------------------------------------------------------------------------
   void Device::Private::printError (const char * what) const {
 
     if (debug) {
 
-      std::cerr << "ERROR " << modbus_strerror (errno);
+      std::string text = std::string ("ERROR ") + modbus_strerror (errno);
       if (what) {
 
-        std::cerr << ": " << what;
+        text += std::string (": ") + what;
       }
-      std::cerr << std::endl;
+      trace (TraceError, text);
     }
   }
 

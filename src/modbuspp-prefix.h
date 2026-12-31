@@ -109,4 +109,32 @@
 #define strlcpy                          modbuspp_strlcpy
 #endif
 
+/* The messages of libmodbus go to our trace functions, see trace.cpp. The headers that
+ * declare the original functions are included before. The macros have parameters, so that
+ * the attribute format(printf, 1, 2) of other headers does not change. */
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+int modbuspp_trace_printf (const char * format, ...);
+int modbuspp_trace_fprintf (FILE * stream, const char * format, ...);
+int modbuspp_trace_vfprintf (FILE * stream, const char * format, va_list args);
+void modbuspp_trace_perror (const char * what);
+
+#ifdef __cplusplus
+}
+#else
+#undef printf
+#undef fprintf
+#undef vfprintf
+#undef perror
+#define printf(...)   modbuspp_trace_printf (__VA_ARGS__)
+#define fprintf(...)  modbuspp_trace_fprintf (__VA_ARGS__)
+#define vfprintf(...) modbuspp_trace_vfprintf (__VA_ARGS__)
+#define perror(s)     modbuspp_trace_perror (s)
+#endif
+
 #endif /* MODBUSPP_PREFIX_H */
