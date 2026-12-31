@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@epsilonrt.fr>
+Date: Fri, 1 Jan 2027 00:31:27 +0100
+Subject: [PATCH] build with musl
+
+musl gets struct termios2 from the headers of the kernel, but its <sys/ioctl.h>
+has neither TCGETS2 nor TCSETS2: the build failed on Alpine Linux. They now come
+from <asm/ioctls.h> when they are missing.
+
+Signed-off-by: epsilonrt <epsilonrt@epsilonrt.fr>
+---
+ src/modbus-rtu.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index d405311..f7fd5d1 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -15,6 +15,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: silence of 3.5 characters of 11 bits at least
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: refuse a baud rate that the port cannot use
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-31: RTS mode chosen before the opening
++ * Modified for libmodbuspp by Pascal JEAN, 2027-01-01: build with musl
+  */
+ 
+ #include <errno.h>
+@@ -27,6 +28,10 @@
+ #endif
+ #if defined(HAVE_STRUCT_TERMIOS2)
+ #include <sys/ioctl.h>
++/* musl has neither TCGETS2 nor TCSETS2: take those of the kernel */
++#if !defined(TCGETS2)
++#include <asm/ioctls.h>
++#endif
+ #endif
+ #include "modbus-private.h"
+ #include <assert.h>
