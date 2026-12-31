@@ -27,6 +27,7 @@ libmodbus and these patches are published under the LGPL-2.1-or-later license.
 | 0016 | libmodbuspp | the reason of a failed TCP connection: unknown host, timeout, unreachable network... instead of "Connection refused" |
 | 0017 | libmodbuspp | RTS mode chosen before the opening of the port, or port opened again by the link recovery |
 | 0018 | libmodbuspp | TCP masters: after a response received too late, all the next requests failed |
+| 0019 | libmodbuspp | build with musl, the C library of Alpine Linux |
 
 When a new version of libmodbus contains one of these changes, the patch no longer
 applies: remove it.
