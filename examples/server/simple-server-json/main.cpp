@@ -47,14 +47,17 @@ using namespace Modbus;
 
 Server srv; // instantiates new MODBUS Server
 
+// Set by CTRL+C or by kill
+volatile sig_atomic_t stopRequested = 0;
+
 // -----------------------------------------------------------------------------
 // Signal trap, triggers during a CTRL+C or if kill is called
+// It only sets a flag: the program may be interrupted anywhere, and closing the
+// server from here could then crash or block it.
 void
-sighandler (int sig) {
+sighandler (int) {
 
-  srv.close();
-  cout << "everything was closed." << endl << "Have a nice day !" << endl;
-  exit (EXIT_SUCCESS);
+  stopRequested = 1;
 }
 
 // -----------------------------------------------------------------------------
@@ -84,11 +87,15 @@ int main (int argc, char **argv) {
            srv.connection() << ":" << srv.settings() << "..." << endl << endl;
 
       srv.run();
-      while (srv.isOpen()) {
+      while (!stopRequested && srv.isOpen()) {
 
         // std::this_thread::yield();
         std::this_thread::sleep_for (std::chrono::milliseconds (200));
       }
+
+      srv.close();
+      cout << "everything was closed." << endl << "Have a nice day !" << endl;
+      return EXIT_SUCCESS;
     }
   }
   catch (std::exception & e) {

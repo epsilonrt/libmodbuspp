@@ -65,6 +65,14 @@ jobs:
     - name: Build
       run: cmake --build build --config Release --parallel 4
 
+    # Windows has no pseudo-terminals: without them, the RTU tests are skipped.
+    # Above COM9, Windows needs a prefix: also tested this way
+    - name: Add two virtual COM ports
+      if: runner.os == 'Windows'
+      shell: pwsh
+      timeout-minutes: 5
+      run: .github/scripts/add-virtual-com-ports.ps1 COM20 COM21
+
     - name: Test
       run: ctest --test-dir build -C Release --output-on-failure
 

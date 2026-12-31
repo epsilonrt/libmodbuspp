@@ -46,7 +46,6 @@ endif()
 
 set (MODBUSPP_WITH_STATIC 0 CACHE BOOL "Enable building static libraries.")
 set (MODBUSPP_UNIT_TESTS 1 CACHE BOOL "Enable building unit tests.")
-option (MODBUSPP_HARDWARE_TESTS "Build the tests that need a slave on /dev/ttyUSB0" OFF)
 
 # Offer the user the choice of overriding the installation directories
 set(INSTALL_LIB_DIR lib CACHE PATH "Installation directory for libraries")

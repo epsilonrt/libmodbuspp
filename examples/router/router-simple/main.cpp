@@ -59,13 +59,17 @@ using namespace Modbus;
 
 Router router; // instantiates new MODBUS Router
 
+// Set by CTRL+C or by kill
+volatile sig_atomic_t stopRequested = 0;
+
 // -----------------------------------------------------------------------------
 // Signal trap, triggers during a CTRL+C or if kill is called
+// It only sets a flag: the program may be interrupted anywhere, and closing the
+// server from here could then crash or block it.
 void
-sighandler (int sig) {
+sighandler (int) {
 
-  router.close();
-  cout << "everything was closed." << endl << "Have a nice day !" << endl;
+  stopRequested = 1;
 }
 
 // -----------------------------------------------------------------------------
@@ -155,11 +159,15 @@ int main (int argc, char **argv) {
            << endl << endl;
 
       router.run();
-      while (router.isOpen()) {
+      while (!stopRequested && router.isOpen()) {
 
         //std::this_thread::yield();
         std::this_thread::sleep_for (std::chrono::milliseconds (200));
       }
+
+      router.close();
+      cout << "everything was closed." << endl << "Have a nice day !" << endl;
+      return EXIT_SUCCESS;
     }
   }
   catch (std::exception & e) {

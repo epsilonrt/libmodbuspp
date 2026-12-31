@@ -1,108 +1,128 @@
-// libmodbuspp Unit Test template
-// Use UnitTest++ framework -> https://github.com/unittest-cpp/unittest-cpp/wiki
+// The bytes sent by a RTU server, compared with those of the Modbus Application
+// Protocol Specification V1.1b3. The ports are chosen by serial-line.h
 // This test code is in the public domain.
-#include <iostream>
 #include <modbuspp.h>
-#include <UnitTest++/UnitTest++.h>
+#include <iomanip>
+#include <sstream>
+#include <vector>
+#include "../serial-line.h"
 
-using namespace std;
 using namespace Modbus;
+typedef std::vector<uint8_t> Bytes;
 
-////////////////////////////////////////////////////////////////////////////////
-// 
-// To add a test, simply put the following code in the a .cpp file of your choice:
-//
-// =================================
-// Simple Test
-// =================================
-//
-//  TEST(YourTestName)
-//  {
-//  }
-//
-// The TEST macro contains enough machinery to turn this slightly odd-looking 
-// syntax into legal C++, and automatically register the test in a global list.
-// This test list forms the basis of what is executed by RunAllTests().
-// e.g.
-TEST (RtuMasterTest) {
-  string connection ("/dev/ttyUSB0");
-  string settings ("38400E1");
-  Net net = Rtu;
-  int slvAddr = 33;
+static const char * const settings = "38400E1";
+static int unknownSlaves = 0;
 
-  Master mb; // instantiate new MODBUS Master
-  CHECK (!mb.isValid());
+static std::string hex (const uint8_t * data, int len) {
+  std::ostringstream s;
 
-  // set master on RTU
-  CHECK (mb.setBackend (net, connection, settings));
-  CHECK (mb.isValid());
-  CHECK (mb.net() == net);
-  CHECK (mb.connection() == connection);
-  CHECK (mb.settings() == settings) ;
+  for (int i = 0; i < len; i++) {
+    s << std::hex << std::setw (2) << std::setfill ('0') << (int) data[i] << ' ';
+  }
+  return s.str();
+}
 
-  Slave & slv = mb.addSlave (slvAddr);
-  CHECK (mb.hasSlave (slvAddr));
+// Sends a request, compares the response. An empty response: the server is silent
+static void exchange (Master & mb, const char * name, const Bytes & req, const Bytes & expected) {
+  uint8_t rsp[MODBUS_MAX_ADU_LENGTH] = { 0 };
 
-  REQUIRE CHECK (mb.open ());
-  uint16_t value;
-  CHECK (slv.readInputRegisters (1, &value) == 1);
+  CHECK (mb.sendRawRequest (req.data(), req.size()) == (int) req.size() + 2);
+  int len = mb.receiveResponse (rsp);
 
-  cout << "R0=" << value << endl;
+  // The CRC is already checked
+  const std::string got = hex (rsp, len > 2 ? len - 2 : 0);
+  const std::string wanted = hex (expected.data(), expected.size());
+
+  if (got != wanted) {
+    std::cerr << name << ": got " << got << "instead of " << wanted << std::endl;
+    std::exit (EXIT_FAILURE);
+  }
+  std::cout << "ok " << name << std::endl;
+}
+
+// Called for the slaves that the server does not know
+static int onMessage (Message * req, Device * dev) {
+  if (req->slave() == 50 && req->function() == ReadHoldingRegisters) {
+    Response rsp (*req);
+
+    unknownSlaves++;
+    rsp.setSize (1);
+    rsp.setByteCount (2);
+    rsp.setRegisterValue (0, 0x1234);
+    return dev->sendRawMessage (rsp, true);
+  }
+  return 0;
+}
+
+int main () {
+  SerialLine line;
+  Server srv (Rtu, line.port (0), settings);
+  BufferedSlave & slv = srv.addSlave (17);
+
+  CHECK (slv.setBlock (Coil, 40) == 40);
+  CHECK (slv.setBlock (DiscreteInput, 40) == 40);
+  CHECK (slv.setBlock (InputRegister, 10) == 10);
+  CHECK (slv.setBlock (HoldingRegister, 125) == 125);
+  srv.setMessageCallback (onMessage);
+  CHECK (srv.open());
+  CHECK (srv.run());
+  CHECK (srv.isRunning());
+
+  Master mb (Rtu, line.port (1), settings);
+  mb.addSlave (17);
+  CHECK (mb.setResponseTimeout (1.0));
+  CHECK (mb.open());
+
+  // Values of the program, read by the master
+  CHECK (slv.writeInputRegister (9, 0x000A) == 1);
+  CHECK (slv.writeDiscreteInput (1, true) == 1);
+  CHECK (slv.writeDiscreteInput (10, true) == 1);
+
+  exchange (mb, "01 read coils", { 17, 1, 0, 0, 0, 10 }, { 17, 1, 2, 0, 0 });
+  exchange (mb, "02 read discrete inputs", { 17, 2, 0, 0, 0, 10 }, { 17, 2, 2, 0x01, 0x02 });
+  exchange (mb, "04 read input registers", { 17, 4, 0, 8, 0, 1 }, { 17, 4, 2, 0x00, 0x0A });
+  exchange (mb, "05 write a coil", { 17, 5, 0, 2, 0xFF, 0 }, { 17, 5, 0, 2, 0xFF, 0 });
+  exchange (mb, "06 write a register", { 17, 6, 0, 1, 0, 3 }, { 17, 6, 0, 1, 0, 3 });
+  exchange (mb, "0F write coils", { 17, 15, 0, 19, 0, 10, 2, 0xCD, 0x01 }, { 17, 15, 0, 19, 0, 10 });
+  exchange (mb, "01 read them again", { 17, 1, 0, 19, 0, 10 }, { 17, 1, 2, 0xCD, 0x01 });
+  exchange (mb, "10 write registers", { 17, 16, 0, 2, 0, 2, 4, 0, 10, 1, 2 }, { 17, 16, 0, 2, 0, 2 });
+  exchange (mb, "03 read them again", { 17, 3, 0, 1, 0, 3 }, { 17, 3, 6, 0, 3, 0, 10, 1, 2 });
+  exchange (mb, "16 mask a register", { 17, 22, 0, 2, 0, 0xF2, 0, 0x25 }, { 17, 22, 0, 2, 0, 0xF2, 0, 0x25 });
+  // (0x000A AND 0xF2) OR (0x25 AND NOT 0xF2) = 0x0007
+  exchange (mb, "17 write, then read", { 17, 23, 0, 2, 0, 2, 0, 20, 0, 1, 2, 0xAB, 0xCD },
+            { 17, 23, 4, 0, 0x07, 1, 2 });
+
+  // Values of the master, read by the program
+  uint16_t value = 0;
+  bool bit = false;
+  CHECK (slv.readRegisters (21, &value) == 1 && value == 0xABCD);
+  CHECK (slv.readCoils (3, &bit) == 1 && bit);
+
+  // Not with an unknown code: libmodbus cannot find the end of such a request in RTU
+  exchange (mb, "exception 1, function", { 17, 7 }, { 17, 0x87, 1 });
+  exchange (mb, "exception 2, address", { 17, 3, 0, 124, 0, 2 }, { 17, 0x83, 2 });
+  exchange (mb, "exception 3, no register", { 17, 3, 0, 0, 0, 0 }, { 17, 0x83, 3 });
+  exchange (mb, "exception 3, 126 registers", { 17, 3, 0, 0, 0, 126 }, { 17, 0x83, 3 });
+
+  CHECK (mb.setResponseTimeout (0.2));
+  exchange (mb, "silent for another slave", { 18, 3, 0, 0, 0, 1 }, {});
+  exchange (mb, "silent for a broadcast", { 0, 6, 0, 30, 0x43, 0x21 }, {});
+  CHECK (mb.setResponseTimeout (1.0));
+  exchange (mb, "the broadcast is executed", { 17, 3, 0, 30, 0, 1 }, { 17, 3, 2, 0x43, 0x21 });
+
+  // The program can respond for other slaves
+  exchange (mb, "callback", { 50, 3, 0, 0, 0, 1 }, { 50, 3, 2, 0x12, 0x34 });
+  CHECK (unknownSlaves == 1);
+
+  // The server can be stopped, then started again
+  srv.close();
+  CHECK (!srv.isRunning() && !srv.isOpen());
+  CHECK (srv.open());
+  CHECK (srv.run());
+  exchange (mb, "after a restart", { 17, 3, 0, 1, 0, 1 }, { 17, 3, 2, 0, 3 });
+
   mb.close();
-  CHECK (!mb.isOpen());
+  srv.close();
+  CHECK (!srv.isRunning());
+  return 0;
 }
-
-//
-// If you want to re-use a set of test data for more than one test, or provide 
-// setup/teardown for tests, you can use the TEST_FIXTURE macro instead. 
-// The macro requires that you pass it a class name that it will instantiate, 
-// so any setup and teardown code should be in its constructor and destructor.
-//
-//  struct SomeFixture
-//  {
-//    SomeFixture() { /* some setup */ }
-//    ~SomeFixture() { /* some teardown */ }
-//
-//    int testData;
-//  };
-//
-//  TEST_FIXTURE(SomeFixture, YourTestName)
-//  {
-//    int temp = testData;
-//  }
-//
-// =================================
-// Test Suites
-// =================================
-//
-// Tests can be grouped into suites, using the SUITE macro. A suite serves as a 
-// namespace for test names, so that the same test name can be used in two 
-// difference contexts.
-//
-//  SUITE(YourSuiteName)
-//  {
-//    TEST(YourTestName)
-//    {
-//    }
-//
-//    TEST(YourOtherTestName)
-//    {
-//    }
-//  }
-//
-// This will place the tests into a C++ namespace called YourSuiteName, and make 
-// the suite name available to UnitTest++.
-// RunAllTests() can be called for a specific suite name, so you can use this to 
-// build named groups of tests to be run together.
-// Note how members of the fixture are used as if they are a part of the test, 
-// since the macro-generated test class derives from the provided fixture class.
-//
-//
-////////////////////////////////////////////////////////////////////////////////
-
-// run all tests
-int main (int argc, char **argv) {
-  return UnitTest::RunAllTests();
-}
-
-/* ========================================================================== */
