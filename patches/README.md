@@ -24,6 +24,7 @@ libmodbus and these patches are published under the LGPL-2.1-or-later license.
 | 0013 | libmodbuspp | RTU masters: a broadcast request succeeds without waiting for a response |
 | 0014 | libmodbuspp | silence between two RTU frames computed with 11 bits per character at least, even with 8N1 |
 | 0015 | libmodbuspp | a baud rate that the serial port cannot use is refused: the driver silently used another one |
+| 0016 | libmodbuspp | the reason of a failed TCP connection: unknown host, timeout, unreachable network... instead of "Connection refused" |
 
 When a new version of libmodbus contains one of these changes, the patch no longer
 applies: remove it.

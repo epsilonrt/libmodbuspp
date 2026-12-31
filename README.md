@@ -374,6 +374,29 @@ client may read a 32-bit value of which only one half is new. If this matters, u
 If a callback throws an exception, the server writes it on the standard error
 output and goes on. A callback may call `terminate()` or `close()`.
 
+### Why a connection fails
+
+If `open()` returns false, `openError()` gives the port or the host, and the reason:
+
+    /dev/ttyUSB0: Permission denied
+    plc1:502: Host or service not found
+
+For a router, it is that of the master that cannot be opened.
+
+### Messages of the debug mode
+
+They are written on the standard output and on the standard error. A program may
+receive them instead, one line at a time, for example for its log file:
+
+```cpp
+Modbus::setTraceHandler ([] (Modbus::TraceLevel level, const std::string & message) {
+  // level: TraceDebug, TraceWarning or TraceError
+  logfile << message << std::endl;
+});
+```
+
+This function may be called by several threads at the same time.
+
 ### The libmodbus included in libmodbuspp
 
 The libmodbus of the system, if there is one, is neither used nor modified.

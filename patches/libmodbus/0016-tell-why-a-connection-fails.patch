@@ -1,0 +1,466 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@epsilonrt.fr>
+Date: Thu, 31 Dec 2026 18:37:24 +0100
+Subject: [PATCH] tell why a connection fails
+
+An unknown host or service was reported as a refused connection, like any
+failure of a non-blocking connection: timeout, unreachable network... On
+Windows, errno was not set at all by the sockets, even when a connection was
+lost. The new error code EMBUNKHOST is for a host, a service or an IP address
+that does not exist. If a name has several addresses, the reason is that of the
+first one, the best one for the system.
+
+Signed-off-by: epsilonrt <epsilonrt@epsilonrt.fr>
+---
+ src/modbus-tcp.c | 190 +++++++++++++++++++++++++++++++++++++++++++----
+ src/modbus.c     |   3 +
+ src/modbus.h     |   2 +
+ 3 files changed, 180 insertions(+), 15 deletions(-)
+
+diff --git a/src/modbus-tcp.c b/src/modbus-tcp.c
+index a961b09..cd32549 100644
+--- a/src/modbus-tcp.c
++++ b/src/modbus-tcp.c
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: LGPL-2.1-or-later
+  *
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: no FD_SETSIZE limit on Windows
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-31: tell why a connection fails, or is lost
+  */
+ 
+ // clang-format off
+@@ -86,6 +87,93 @@ static int _modbus_tcp_init_win32(void)
+ }
+ #endif
+ 
++/* Windows does not set errno for the sockets */
++#ifdef OS_WIN32
++static void _modbus_tcp_set_errno(int error)
++{
++    switch (error) {
++    case WSAEACCES:
++        errno = EACCES;
++        break;
++    case WSAEINVAL:
++        errno = EINVAL;
++        break;
++    case WSAEMFILE:
++        errno = EMFILE;
++        break;
++    case WSAEADDRINUSE:
++        errno = EADDRINUSE;
++        break;
++    case WSAEADDRNOTAVAIL:
++        errno = EADDRNOTAVAIL;
++        break;
++    case WSAENETDOWN:
++        errno = ENETDOWN;
++        break;
++    case WSAENETUNREACH:
++        errno = ENETUNREACH;
++        break;
++    case WSAECONNABORTED:
++        errno = ECONNABORTED;
++        break;
++    case WSAECONNRESET:
++        errno = ECONNRESET;
++        break;
++    case WSAETIMEDOUT:
++        errno = ETIMEDOUT;
++        break;
++    case WSAECONNREFUSED:
++        errno = ECONNREFUSED;
++        break;
++    case WSAEHOSTUNREACH:
++        errno = EHOSTUNREACH;
++        break;
++    case WSAENETRESET:
++        errno = ENETRESET;
++        break;
++    case WSAENOTCONN:
++        errno = ENOTCONN;
++        break;
++    case WSAENOTSOCK:
++        errno = ENOTSOCK;
++        break;
++    case WSAESHUTDOWN:
++        errno = EPIPE;
++        break;
++    case WSAEWOULDBLOCK:
++        errno = EWOULDBLOCK;
++        break;
++    default:
++        errno = EIO;
++    }
++}
++# define _MODBUS_TCP_SET_ERRNO() _modbus_tcp_set_errno(WSAGetLastError())
++#else
++# define _modbus_tcp_set_errno(error) (errno = (error))
++# define _MODBUS_TCP_SET_ERRNO() ((void) 0)
++#endif
++
++/* Closes a socket after an error, whose reason is kept in errno */
++static void _modbus_tcp_close_failed(int s)
++{
++    int saved_errno = errno;
++
++    close(s);
++    errno = saved_errno;
++}
++
++/* Reason of an error of getaddrinfo() */
++static void _modbus_tcp_set_gai_errno(int rc)
++{
++#ifdef EAI_SYSTEM
++    if (rc == EAI_SYSTEM) {
++        /* errno is already set */
++        return;
++    }
++#endif
++    errno = rc == EAI_MEMORY ? ENOMEM : EMBUNKHOST;
++}
++
+ static int _modbus_set_slave(modbus_t *ctx, int slave)
+ {
+     int max_slave = (ctx->quirks & MODBUS_QUIRK_MAX_SLAVE) ? 255 : 247;
+@@ -181,7 +269,12 @@ static ssize_t _modbus_tcp_send(modbus_t *ctx, const uint8_t *req, int req_lengt
+        Requests not to send SIGPIPE on errors on stream oriented
+        sockets when the other end breaks the connection.  The EPIPE
+        error is still returned. */
+-    return send(ctx->s, (const char *) req, req_length, MSG_NOSIGNAL);
++    ssize_t rc = send(ctx->s, (const char *) req, req_length, MSG_NOSIGNAL);
++
++    if (rc == -1) {
++        _MODBUS_TCP_SET_ERRNO();
++    }
++    return rc;
+ }
+ 
+ static int _modbus_tcp_receive(modbus_t *ctx, uint8_t *req)
+@@ -191,7 +284,12 @@ static int _modbus_tcp_receive(modbus_t *ctx, uint8_t *req)
+ 
+ static ssize_t _modbus_tcp_recv(modbus_t *ctx, uint8_t *rsp, int rsp_length)
+ {
+-    return recv(ctx->s, (char *) rsp, rsp_length, 0);
++    ssize_t rc = recv(ctx->s, (char *) rsp, rsp_length, 0);
++
++    if (rc == -1) {
++        _MODBUS_TCP_SET_ERRNO();
++    }
++    return rc;
+ }
+ 
+ static int _modbus_tcp_check_integrity(modbus_t *ctx, uint8_t *msg, const int msg_length)
+@@ -301,6 +399,11 @@ static int _connect(int sockfd,
+     if (rc == -1 && errno == EINPROGRESS) {
+ #endif
+         fd_set wset;
++        fd_set *eset_ptr = NULL;
++#ifdef OS_WIN32
++        /* Windows reports there the failure of a connection */
++        fd_set eset;
++#endif
+         int optval;
+         socklen_t optlen = sizeof(optval);
+         struct timeval tv = *ro_tv;
+@@ -312,9 +415,15 @@ static int _connect(int sockfd,
+             return -1;
+         }
+         FD_SET(sockfd, &wset);
+-        rc = select(sockfd + 1, NULL, &wset, NULL, &tv);
++#ifdef OS_WIN32
++        FD_ZERO(&eset);
++        FD_SET(sockfd, &eset);
++        eset_ptr = &eset;
++#endif
++        rc = select(sockfd + 1, NULL, &wset, eset_ptr, &tv);
+         if (rc < 0) {
+             /* Fail */
++            _MODBUS_TCP_SET_ERRNO();
+             return -1;
+         }
+ 
+@@ -329,10 +438,19 @@ static int _connect(int sockfd,
+         if (rc == 0 && optval == 0) {
+             return 0;
+         } else {
+-            errno = ECONNREFUSED;
++            if (rc == 0) {
++                _modbus_tcp_set_errno(optval);
++            } else {
++                _MODBUS_TCP_SET_ERRNO();
++            }
+             return -1;
+         }
+     }
++#ifdef OS_WIN32
++    if (rc == -1) {
++        _modbus_tcp_set_errno(wsaError);
++    }
++#endif
+     return rc;
+ }
+ 
+@@ -362,6 +480,7 @@ static int _modbus_tcp_connect(modbus_t *ctx)
+ 
+     s = socket(PF_INET, flags, 0);
+     if (s < 0) {
++        _MODBUS_TCP_SET_ERRNO();
+         return -1;
+     }
+ 
+@@ -380,7 +499,8 @@ static int _modbus_tcp_connect(modbus_t *ctx)
+ 
+     rc = _modbus_tcp_set_ipv4_options(s);
+     if (rc == -1) {
+-        close(s);
++        _MODBUS_TCP_SET_ERRNO();
++        _modbus_tcp_close_failed(s);
+         return -1;
+     }
+ 
+@@ -396,12 +516,13 @@ static int _modbus_tcp_connect(modbus_t *ctx)
+             fprintf(stderr, "Invalid IP address: %s\n", ctx_tcp->ip);
+         }
+         close(s);
++        errno = EMBUNKHOST;
+         return -1;
+     }
+ 
+     rc = _connect(s, (struct sockaddr *) &addr, sizeof(addr), &ctx->response_timeout);
+     if (rc == -1) {
+-        close(s);
++        _modbus_tcp_close_failed(s);
+         return -1;
+     }
+ 
+@@ -419,6 +540,8 @@ static int _modbus_tcp_pi_connect(modbus_t *ctx)
+ {
+     int rc;
+     int new_s = -1;
++    /* Reason of the first failure: the best address is the first one */
++    int error = 0;
+     struct addrinfo *ai_list;
+     struct addrinfo *ai_ptr;
+     struct addrinfo ai_hints;
+@@ -453,7 +576,7 @@ static int _modbus_tcp_pi_connect(modbus_t *ctx)
+         if (ai_list != NULL) {
+             freeaddrinfo(ai_list);
+         }
+-        errno = ECONNREFUSED;
++        _modbus_tcp_set_gai_errno(rc);
+         return -1;
+     }
+ 
+@@ -470,8 +593,13 @@ static int _modbus_tcp_pi_connect(modbus_t *ctx)
+ #endif
+ 
+         s = socket(ai_ptr->ai_family, flags, ai_ptr->ai_protocol);
+-        if (s < 0)
++        if (s < 0) {
++            _MODBUS_TCP_SET_ERRNO();
++            if (error == 0) {
++                error = errno;
++            }
+             continue;
++        }
+ 
+         if (MODBUS_FD_OUT_OF_RANGE(s)) {
+             if (ctx->debug) {
+@@ -482,6 +610,9 @@ static int _modbus_tcp_pi_connect(modbus_t *ctx)
+                     FD_SETSIZE);
+             }
+             close(s);
++            if (error == 0) {
++                error = EINVAL;
++            }
+             continue;
+         }
+ 
+@@ -494,6 +625,9 @@ static int _modbus_tcp_pi_connect(modbus_t *ctx)
+ 
+         rc = _connect(s, ai_ptr->ai_addr, ai_ptr->ai_addrlen, &ctx->response_timeout);
+         if (rc == -1) {
++            if (error == 0) {
++                error = errno;
++            }
+             close(s);
+             continue;
+         }
+@@ -505,6 +639,7 @@ static int _modbus_tcp_pi_connect(modbus_t *ctx)
+     freeaddrinfo(ai_list);
+ 
+     if (new_s < 0) {
++        errno = error;
+         return -1;
+     }
+ 
+@@ -614,6 +749,7 @@ int modbus_tcp_listen(modbus_t *ctx, int nb_connection)
+ 
+     new_s = socket(PF_INET, flags, IPPROTO_TCP);
+     if (new_s == -1) {
++        _MODBUS_TCP_SET_ERRNO();
+         return -1;
+     }
+ 
+@@ -623,7 +759,8 @@ int modbus_tcp_listen(modbus_t *ctx, int nb_connection)
+ #else
+     if (setsockopt(new_s, SOL_SOCKET, SO_REUSEADDR, (const void *)&enable, sizeof(enable)) == -1) {
+ #endif
+-        close(new_s);
++        _MODBUS_TCP_SET_ERRNO();
++        _modbus_tcp_close_failed(new_s);
+         return -1;
+     }
+ 
+@@ -642,17 +779,20 @@ int modbus_tcp_listen(modbus_t *ctx, int nb_connection)
+                 fprintf(stderr, "Invalid IP address: %s\n", ctx_tcp->ip);
+             }
+             close(new_s);
++            errno = EMBUNKHOST;
+             return -1;
+         }
+     }
+ 
+     if (bind(new_s, (struct sockaddr *) &addr, sizeof(addr)) == -1) {
+-        close(new_s);
++        _MODBUS_TCP_SET_ERRNO();
++        _modbus_tcp_close_failed(new_s);
+         return -1;
+     }
+ 
+     if (listen(new_s, nb_connection) == -1) {
+-        close(new_s);
++        _MODBUS_TCP_SET_ERRNO();
++        _modbus_tcp_close_failed(new_s);
+         return -1;
+     }
+ 
+@@ -668,6 +808,8 @@ int modbus_tcp_pi_listen(modbus_t *ctx, int nb_connection)
+     const char *node;
+     const char *service;
+     int new_s;
++    /* Reason of the first failure: the best address is the first one */
++    int error = 0;
+     modbus_tcp_pi_t *ctx_tcp_pi;
+ 
+     if (ctx == NULL) {
+@@ -720,7 +862,7 @@ int modbus_tcp_pi_listen(modbus_t *ctx, int nb_connection)
+         if (ai_list != NULL) {
+             freeaddrinfo(ai_list);
+         }
+-        errno = ECONNREFUSED;
++        _modbus_tcp_set_gai_errno(rc);
+         return -1;
+     }
+ 
+@@ -735,6 +877,10 @@ int modbus_tcp_pi_listen(modbus_t *ctx, int nb_connection)
+ 
+         s = socket(ai_ptr->ai_family, flags, ai_ptr->ai_protocol);
+         if (s < 0) {
++            _MODBUS_TCP_SET_ERRNO();
++            if (error == 0) {
++                error = errno;
++            }
+             if (ctx->debug) {
+                 perror("socket");
+             }
+@@ -747,7 +893,11 @@ int modbus_tcp_pi_listen(modbus_t *ctx, int nb_connection)
+             rc = setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const void *)&enable, sizeof(enable));
+ #endif
+             if (rc != 0) {
+-                close(s);
++                _MODBUS_TCP_SET_ERRNO();
++                if (error == 0) {
++                    error = errno;
++                }
++                _modbus_tcp_close_failed(s);
+                 if (ctx->debug) {
+                     perror("setsockopt");
+                 }
+@@ -757,7 +907,11 @@ int modbus_tcp_pi_listen(modbus_t *ctx, int nb_connection)
+ 
+         rc = bind(s, ai_ptr->ai_addr, ai_ptr->ai_addrlen);
+         if (rc != 0) {
+-            close(s);
++            _MODBUS_TCP_SET_ERRNO();
++            if (error == 0) {
++                error = errno;
++            }
++            _modbus_tcp_close_failed(s);
+             if (ctx->debug) {
+                 perror("bind");
+             }
+@@ -766,7 +920,11 @@ int modbus_tcp_pi_listen(modbus_t *ctx, int nb_connection)
+ 
+         rc = listen(s, nb_connection);
+         if (rc != 0) {
+-            close(s);
++            _MODBUS_TCP_SET_ERRNO();
++            if (error == 0) {
++                error = errno;
++            }
++            _modbus_tcp_close_failed(s);
+             if (ctx->debug) {
+                 perror("listen");
+             }
+@@ -779,6 +937,7 @@ int modbus_tcp_pi_listen(modbus_t *ctx, int nb_connection)
+     freeaddrinfo(ai_list);
+ 
+     if (new_s < 0) {
++        errno = error;
+         return -1;
+     }
+ 
+@@ -886,6 +1045,7 @@ _modbus_tcp_select(modbus_t *ctx, fd_set *rset, struct timeval *tv, int length_t
+ {
+     int s_rc;
+     while ((s_rc = select(ctx->s + 1, rset, NULL, NULL, tv)) == -1) {
++        _MODBUS_TCP_SET_ERRNO();
+         if (errno == EINTR) {
+             if (ctx->debug) {
+                 fprintf(stderr, "A non blocked signal was caught\n");
+diff --git a/src/modbus.c b/src/modbus.c
+index 452e70b..f4883c1 100644
+--- a/src/modbus.c
++++ b/src/modbus.c
+@@ -13,6 +13,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: no pause before an exception in TCP
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: late response of an RTU slave
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: no response to a broadcast request
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-31: tell why a connection fails
+  */
+ 
+ #include <errno.h>
+@@ -87,6 +88,8 @@ const char *modbus_strerror(int errnum)
+         return "Too many data";
+     case EMBBADSLAVE:
+         return "Response not from requested slave";
++    case EMBUNKHOST:
++        return "Host or service not found";
+     default:
+         return strerror(errnum);
+     }
+diff --git a/src/modbus.h b/src/modbus.h
+index 128768f..1cc71ed 100644
+--- a/src/modbus.h
++++ b/src/modbus.h
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: LGPL-2.1-or-later
+  *
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: add MODBUS_STATIC
++ * Modified for libmodbuspp by Pascal JEAN, 2026-12-31: tell why a connection fails
+  */
+ 
+ #ifndef MODBUS_H
+@@ -151,6 +152,7 @@ enum {
+ #define EMBUNKEXC   (EMBXGTAR + 4)
+ #define EMBMDATA    (EMBXGTAR + 5)
+ #define EMBBADSLAVE (EMBXGTAR + 6)
++#define EMBUNKHOST  (EMBXGTAR + 7)
+ 
+ extern const unsigned int libmodbus_version_major;
+ extern const unsigned int libmodbus_version_minor;
+-- 
+2.39.5
+

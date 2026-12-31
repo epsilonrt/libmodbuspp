@@ -245,8 +245,20 @@ namespace Modbus {
        *
        * @return true if successful.
        * Otherwise it shall return false and set errno.
+       * @sa openError()
        */
       virtual bool open();
+
+      /**
+       * @brief Reason of the failure of the last call to open()
+       *
+       * It gives the port or the host, e.g. "/dev/ttyUSB0: Permission denied" or
+       * "plc1:502: Host or service not found". For a router, it is that of the master
+       * that cannot be opened.
+       *
+       * @return the reason, or an empty string if open() succeeded or was not called.
+       */
+      std::string openError() const;
 
       /**
        * @brief Close a Modbus connection

@@ -171,7 +171,11 @@ namespace Modbus {
     bool isOk = true;
     for (auto m : master) {
 
-      isOk = isOk && m.second->open();
+      if (isOk && !m.second->open()) {
+
+        openError = m.second->openError();
+        isOk = false;
+      }
     }
 
     if (isOk) {
@@ -180,11 +184,13 @@ namespace Modbus {
     }
 
     if (!isOk) {
+      const int savedErrno = errno;
 
       for (auto m : master) {
 
         m.second->close();
       }
+      errno = savedErrno;
     }
     return isOk;
   }
