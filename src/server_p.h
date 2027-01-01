@@ -47,8 +47,15 @@ namespace Modbus {
 
       BufferedSlave * addSlave (int slaveAddr, Device * master);
 
+      // Result of the receiving thread, which has its own errno
+      struct Received {
+        int rc;
+        int error;
+      };
+
       static void loop (Private * d);
-      static int receive (Private * d);
+      static Received receive (Private * d);
+      int receiveRequest ();
       int waitReadable (int fd, long timeout_ms);
       int waitClient ();
       bool isComplete (int fd, size_t & received) const;
@@ -77,7 +84,7 @@ namespace Modbus {
       bool lost; // the link could not be opened again
       std::shared_ptr<Request> req;
       std::map <int, std::shared_ptr<BufferedSlave>> slave;
-      std::future<int> receiveTask;
+      std::future<Received> receiveTask;
       std::thread daemon;
       std::atomic<std::thread::id> daemonId; // while daemon runs, set by itself
       std::atomic<bool> running; // loop() has not returned yet

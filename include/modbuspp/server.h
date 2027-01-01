@@ -180,7 +180,8 @@ namespace Modbus {
        * perform the necessary operations before responding.
        *
        * @return return the number of Modbus data of the response if successful.
-       * Otherwise it shall return -1 and set errno.
+       * Otherwise it shall return -1 and set errno: @b EMBBADCRC for a damaged
+       * request, for example, or the error of the system if the link is lost.
        */
       int poll (long timeoutMs = 0);
       

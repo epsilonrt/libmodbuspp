@@ -107,8 +107,9 @@ namespace Modbus {
       if (d->receiveTask.wait_for (std::chrono::milliseconds (timeout)) == std::future_status::ready) {
 
         // message received ?
-        int rc = d->receiveTask.get();
-        return d->task (rc);
+        const Private::Received received = d->receiveTask.get();
+        errno = received.error;
+        return d->task (received.rc);
       }
       return 0;
     }
@@ -214,7 +215,7 @@ namespace Modbus {
 
       // poll() was used: the sockets must not be closed under the receiving thread
       d->receiveTask.wait();
-      d->receiveTask = std::future<int>();
+      d->receiveTask = std::future<Private::Received>();
     }
 
     // A callback cannot wait for its own thread: loop() returns after this
@@ -943,21 +944,30 @@ namespace Modbus {
 
   // ---------------------------------------------------------------------------
   // static
-  int Server::Private::receive (Private * d) {
+  Server::Private::Received Server::Private::receive (Private * d) {
+    const int rc = d->receiveRequest();
+
+    return { rc, rc < 0 ? errno : 0 };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Waits for the next request.
+  // returns its length, 0 if the server is stopping, -1 on error
+  int Server::Private::receiveRequest () {
     int rc;
 
-    if (d->lost) {
+    if (lost) {
 
-      if (!d->pause (1000)) {
+      if (!pause (1000)) {
 
         return 0;
       }
       errno = EBADF; // so that task() tries again
       return -1;
     }
-    if (d->backend->net() == Tcp) {
+    if (backend->net() == Tcp) {
 
-      rc = d->waitClient();
+      rc = waitClient();
       if (rc <= 0) {
 
         return rc;
@@ -967,30 +977,30 @@ namespace Modbus {
     else {
       uint32_t sec = 0, usec = 0;
 
-      modbus_get_indication_timeout (d->ctx(), &sec, &usec);
-      rc = d->waitReadable (modbus_get_socket (d->ctx()), sec * 1000L + (usec + 999) / 1000);
+      modbus_get_indication_timeout (ctx(), &sec, &usec);
+      rc = waitReadable (modbus_get_socket (ctx()), sec * 1000L + (usec + 999) / 1000);
       if (rc <= 0) {
 
         return rc;
       }
     }
-    d->req->clear();
-    rc = modbus_receive (d->ctx(), d->req->adu());
+    req->clear();
+    rc = modbus_receive (ctx(), req->adu());
     if (rc > 0) {
 
-      if (d->backend->net() == Tcp) {
+      if (backend->net() == Tcp) {
 
-        d->skipExtraBytes (rc);
+        skipExtraBytes (rc);
       }
-      d->req->setAduSize (rc);
+      req->setAduSize (rc);
     }
-    else if (rc < 0 && d->backend->net() == Tcp) {
+    else if (rc < 0 && backend->net() == Tcp) {
 
       // The client has left, or its next bytes would not be understood
       int error = errno ? errno : ECONNRESET;
 
-      d->dropClient (d->next > 0 ? d->next - 1 : 0);
-      d->clientLost = true;
+      dropClient (next > 0 ? next - 1 : 0);
+      clientLost = true;
       errno = error;
     }
     return rc;
@@ -1004,7 +1014,7 @@ namespace Modbus {
     while (! d->stopping) {
 
       // receive() waits for the next request
-      int rc = d->receive (d);
+      int rc = d->receiveRequest();
       if (rc < 0 && (d->clientLost || !isLinkError (d->backend->net(), errno))) {
 
         rc = 0; // a client has left, or will repeat its damaged request
