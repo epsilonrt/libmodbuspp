@@ -60,10 +60,16 @@ int main () {
     CHECK (srv.setConfigFromText (json));
     CHECK (changes == 0 && srv.rtu().serialMode() == Rs485);
     for (int i = 0; i < 2; i++) {
-      enabled = false; // the port was unplugged
       CHECK (srv.open() && enabled && warnings.empty());
-      srv.close();
+      srv.close(); // the driver would keep the mode for the next program
+      CHECK (! enabled);
     }
+    // A port already in this mode, by the configuration of the system, stays so
+    enabled = true;
+    CHECK (srv.open() && enabled);
+    srv.close();
+    CHECK (enabled);
+    enabled = false;
     // Back to RS232
     CHECK (srv.open() && srv.rtu().setSerialMode (Rs232) && ! enabled);
     srv.close();
