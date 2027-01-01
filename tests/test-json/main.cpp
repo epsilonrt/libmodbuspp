@@ -3,8 +3,10 @@
 #include <modbuspp.h>
 #include <cstdio>
 #include <fstream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 #include "../check.h"
 
 using namespace Modbus;
@@ -130,9 +132,134 @@ static void values () {
   }
 }
 
-int main () {
+// The warnings given when this text is loaded as a T
+template <typename T>
+static std::string warnings (const std::string & json, const std::string & key = std::string()) {
+  std::string text;
+
+  setTraceHandler ([&text] (TraceLevel level, const std::string & message) {
+    // The RS485 mode of the serial driver only exists on Linux
+    if (level == TraceWarning && ! contains (message, "the RS485 mode is not available")) {
+      text += message + "\n";
+    }
+  });
+  T device;
+  CHECK (device.setConfigFromText (json, key));
+  setTraceHandler (nullptr);
+  std::cout << text;
+  return text;
+}
+
+static std::string device (const std::string & more) {
+  return "{\"mode\":\"tcp\",\"connection\":\"127.0.0.1\",\"settings\":\"1502\"" + more + "}";
+}
+
+static void texts () {
+  // The same rules as with a file, without its name in the messages
+  Server srv;
+  bool caught = false;
+  try {
+    srv.setConfigFromText (server ("{\"table\":\"coil\"}"), "srv");
+  }
+  catch (const std::invalid_argument & e) {
+    caught = std::string (e.what()) == "slaves[0]: blocks[0]: \"quantity\" is missing";
+  }
+  CHECK (caught);
+
+  // The name is not needed for a single object
+  Server one;
+  CHECK (one.setConfigFromText (server ("{\"table\":\"coil\",\"quantity\":1}")));
+  CHECK (one.hasSlave (10) && ! one.setConfigFromText (device ("")));
+  Server second;
+  CHECK (second.setConfigFromText ("{\"_author\":{\"x\":1},\"a\":" + device ("") + "}"));
+  const std::string two = "{\"a\":" + device ("") + ",\"b\":" + device ("") + "}";
+  CHECK (contains (load<Server> (two, ""), "the name of an object is needed, among: a, b"));
+  CHECK (contains (load<Server> (two, "c"), "\"c\" is missing, this file describes: a, b"));
+  CHECK (load<Server> (two, "b").empty());
+}
+
+static void unknownKeys () {
+  const std::string slaves = ",\"slaves\":[{\"id\":10}]";
+
+  CHECK (warnings<Server> (device (",\"_note\":1,\"name\":\"n\"")).empty());
+  CHECK (warnings<Server> (device (",\"rtu\":{\"rst\":\"up\"},\"Debug\":true")) ==
+         "WARNING unknown key \"Debug\", ignored\nWARNING rtu: unknown key \"rst\", ignored\n");
+  CHECK (contains (warnings<Server> (server ("{\"table\":\"coil\",\"quantity\":1,\"value\":[1]}")),
+                   "slaves[0]: blocks[0]: unknown key \"value\""));
+  // Useful somewhere else only
+  CHECK (contains (warnings<Master> (device (",\"max-clients\":3")), "\"max-clients\""));
+  CHECK (contains (warnings<Router> (device (slaves)), "\"slaves\""));
+  CHECK (contains (warnings<Server> (device (",\"masters\":[]")), "\"masters\""));
+
+  const std::string line = device (slaves + ",\"slave\":1,\"name\":\"");
+  const std::string text = warnings<Router> (device (",\"masters\":[" +
+      line.substr (0, line.size() - 1) + "a\"}," + line.substr (0, line.size() - 1) + "b\"}]"));
+  CHECK (contains (text, "masters[1]: unknown key \"slave\""));
+  CHECK (contains (text, "masters[1]: slaves[0]: the slave 10 is also in masters[0]"));
+}
+
+static void quirks () {
+  const std::string slaves = ",\"slaves\":[{\"id\":250}]";
+
+  CHECK (contains (load<Server> (device (slaves), ""), "slaves[0]: "));
+  // At the end of the object: the order of the keys does not matter
+  CHECK (load<Server> (device (slaves + ",\"max-slave-quirk\":true"), "").empty());
+  CHECK (load<Master> (device (slaves + ",\"max-slave-quirk\":true,\"broadcast-reply-quirk\":true"), "").empty());
+
+  Server srv;
+  CHECK (srv.setConfigFromText (device (",\"indication-timeout\":2500")));
+  CHECK (srv.indicationTimeout() == 2.5);
+  CHECK (contains (load<Server> (device (",\"indication-timeout\":-1"), ""), "cannot be negative"));
+}
+
+// The files of the examples, and those of the documentation, have no warning
+static void examples (const std::string & list) {
+  std::istringstream files (list);
+  std::string name;
+  int count = 0;
+
+  while (std::getline (files, name, ',')) {
+    std::ifstream file (name);
+    std::stringstream content;
+    CHECK (file.is_open());
+    content << file.rdbuf();
+    const std::string text = content.str();
+    const bool markdown = name.substr (name.size() - 3) == ".md";
+
+    for (size_t start = 0; start != std::string::npos;) {
+      std::string json = text;
+      size_t next = std::string::npos;
+
+      if (markdown) {
+        const size_t begin = text.find ("```json", start);
+        if (begin == std::string::npos) {
+          break;
+        }
+        const size_t end = text.find ("```", begin + 7);
+        CHECK (end != std::string::npos);
+        json = text.substr (begin + 7, end - begin - 7);
+        next = end + 3;
+      }
+      std::cout << name << std::endl;
+      CHECK ( (contains (json, "\"masters\"") ? warnings<Router> (json) :
+               contains (json, "\"blocks\"") ? warnings<Server> (json) :
+               warnings<Master> (json)).empty());
+      count++;
+      start = next;
+    }
+  }
+  CHECK (count > 15);
+}
+
+int main (int argc, char ** argv) {
   mistakes();
   values();
+  texts();
+  unknownKeys();
+  quirks();
+  if (argc > 1) {
+    examples (argv[1]);
+  }
   std::remove (fileName);
   return 0;
 }

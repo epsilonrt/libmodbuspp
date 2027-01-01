@@ -21,7 +21,9 @@
 #include "device_p.h"
 #include "trace_p.h"
 #include "config.h"
+#include <algorithm>
 #include <chrono>
+#include <fstream>
 #include <thread>
 #include <sstream>
 #include <iomanip>
@@ -90,7 +92,7 @@ namespace Modbus {
         if (!d->isOpen && d->openError.empty()) {
           const int savedErrno = errno;
 
-          d->openError = d->linkName() + ": " + modbus_strerror (savedErrno);
+          d->openError = d->linkName (*d->backend) + ": " + modbus_strerror (savedErrno);
           errno = savedErrno;
         }
       }
@@ -173,6 +175,19 @@ namespace Modbus {
       PIMP_D (Device);
 
       d->setConfigFromFile (jsonfile, key);
+      return true;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  bool Device::setConfigFromText (const std::string & text, const std::string & key) {
+
+    if (!isValid()) {
+      PIMP_D (Device);
+      std::istringstream iss (text);
+
+      d->setConfigFromStream (iss, std::string(), key);
       return true;
     }
     return false;
@@ -489,50 +504,97 @@ namespace Modbus {
   void Device::Private::setConfigFromFile (const std::string & jsonfile,
       const std::string & key) {
 
-    // read a JSON file
     std::ifstream ifs (jsonfile);
 
-    if (ifs.is_open()) {
-      json j;
-
-      try {
-
-        ifs >> j;
-        if (! key.empty() && j.contains (key)) {
-
-          setConfig (j.at (key));
-        }
-        else if (key.empty() || j.contains ("mode")) {
-
-          setConfig (j); // this file only describes one object
-        }
-        else {
-
-          throw std::invalid_argument ("\"" + key + "\" is missing");
-        }
-      }
-      catch (const json::exception & e) {
-
-        throw std::invalid_argument (jsonfile + ": " + e.what());
-      }
-      catch (const std::invalid_argument & e) {
-
-        throw std::invalid_argument (jsonfile + ": " + e.what());
-      }
-      if (debug) {
-        std::ostringstream oss;
-
-        oss << "----=== [" << jsonfile << "] ===----" << std::endl;
-        oss << std::setw (2) << j << std::endl;
-        trace (TraceDebug, oss.str());
-      }
-
-    }
-    else {
+    if (! ifs.is_open()) {
 
       throw std::system_error (errno, std::system_category(),
                                "failed to open " + jsonfile);
     }
+    setConfigFromStream (ifs, jsonfile, key);
+  }
+
+  // ---------------------------------------------------------------------------
+  // The object of this name or, without any name, the only one of the file
+  static const json & findObject (const json & j, const std::string & key) {
+
+    if (! key.empty() && j.contains (key)) {
+
+      return j.at (key);
+    }
+    if (j.contains ("mode")) {
+
+      return j; // this file only describes one object
+    }
+
+    const json * found = nullptr;
+    size_t count = 0;
+    std::string names;
+    for (auto it = j.begin(); j.is_object() && it != j.end(); ++it) {
+
+      if (it->is_object() && it->contains ("mode")) {
+
+        found = & *it;
+        count++;
+        names += (names.empty() ? "" : ", ") + it.key();
+      }
+    }
+    if (! key.empty()) {
+
+      throw std::invalid_argument ("\"" + key + "\" is missing" +
+                                   (names.empty() ? "" : ", this file describes: " + names));
+    }
+    if (count > 1) {
+
+      throw std::invalid_argument ("the name of an object is needed, among: " + names);
+    }
+    return found ? *found : j;
+  }
+
+  // ---------------------------------------------------------------------------
+  // name is that of the file, or is empty
+  void Device::Private::setConfigFromStream (std::istream & is, const std::string & name,
+      const std::string & key) {
+    const std::string prefix = name.empty() ? name : name + ": ";
+    json j;
+
+    try {
+
+      is >> j;
+      const json & config = findObject (j, key);
+      setConfig (config);
+
+      std::vector<std::string> warnings;
+      checkConfig (config, warnings);
+      for (const auto & w : warnings) {
+
+        trace (TraceWarning, "WARNING " + prefix + w);
+      }
+    }
+    catch (const json::exception & e) {
+
+      throw std::invalid_argument (prefix + e.what());
+    }
+    catch (const std::invalid_argument & e) {
+
+      throw std::invalid_argument (prefix + e.what());
+    }
+    if (debug) {
+      std::ostringstream oss;
+
+      oss << "----=== [" << (name.empty() ? "JSON" : name) << "] ===----" << std::endl;
+      oss << std::setw (2) << j << std::endl;
+      trace (TraceDebug, oss.str());
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // virtual
+  void Device::Private::checkConfig (const nlohmann::json & config,
+                                     std::vector<std::string> & warnings) const {
+
+    Json::checkDevice (config, { "slaves" }, "", warnings);
+    Json::checkSlaves (config, "", warnings);
   }
 
   // ---------------------------------------------------------------------------
@@ -566,6 +628,14 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
+  // The port may work all the same: most USB adapters do not need this mode
+  static void traceNoRs485 (const RtuLayer & rtu, int error) {
+
+    trace (TraceWarning, "WARNING " + rtu.port() + ": the RS485 mode is not available on this port (" +
+           modbus_strerror (error) + ")");
+  }
+
+  // ---------------------------------------------------------------------------
   bool
   Device::Private::open () {
 
@@ -583,14 +653,51 @@ namespace Modbus {
       }
     }
 
+    if (backend->net() == Rtu) {
+
+      // First: the driver must already listen when the port is opened
+      try {
+
+        static_cast<RtuLayer *> (backend)->openRtsGpio();
+      }
+      catch (const std::runtime_error & e) {
+        const int savedErrno = errno;
+
+        openError = linkName (*backend) + ": " + e.what();
+        errno = savedErrno;
+        return false;
+      }
+    }
+
     if (modbus_connect (ctx()) == 0) {
       // avoid that the slave takes the pulse of 40μs created by the
       // driver when opening the port as a start bit.
 
       std::this_thread::sleep_for (std::chrono::milliseconds (20));
+      if (backend->net() == Rtu) {
+        RtuLayer & rtu = *static_cast<RtuLayer *> (backend);
+
+        // libmodbus has just asked for this mode: asks again, to know the answer
+        if (rtu.serialMode() == Rs485 && ! rtu.setSerialMode (Rs485)) {
+
+          traceNoRs485 (rtu, errno);
+        }
+      }
       return true;
     }
+    const int savedErrno = errno;
+    closeRtsGpio();
+    errno = savedErrno;
     return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  void Device::Private::closeRtsGpio() {
+
+    if (backend->net() == Rtu) {
+
+      static_cast<RtuLayer *> (backend)->closeRtsGpio();
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -598,6 +705,7 @@ namespace Modbus {
   Device::Private::close() {
 
     modbus_close (ctx());
+    closeRtsGpio();
   }
 
   // ---------------------------------------------------------------------------
@@ -618,16 +726,17 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
-  std::string Device::Private::linkName() const {
+  // static
+  std::string Device::Private::linkName (const NetLayer & link) {
 
-    if (backend->net() == Tcp) {
-      const std::string & host = backend->connection();
+    if (link.net() == Tcp) {
+      const std::string & host = link.connection();
       const std::string node = host.empty() ? std::string ("*") : host;
 
       return (node.find (':') == std::string::npos ? node : "[" + node + "]")
-             + ":" + backend->settings();
+             + ":" + link.settings();
     }
-    return backend->connection();
+    return link.connection();
   }
 
   // ---------------------------------------------------------------------------
@@ -650,6 +759,88 @@ namespace Modbus {
   //
   // ---------------------------------------------------------------------------
   namespace Json {
+
+    // -------------------------------------------------------------------------
+    // "7" or 7: line 7 of gpiochip0, "1:7": line 7 of gpiochip1
+    static void setRtsGpio (RtuLayer & rtu, const nlohmann::json & j) {
+      const std::string text = j.is_string() ? j.get<std::string>() : j.dump();
+      const size_t colon = text.find (':');
+      const std::string chip = colon == std::string::npos ? "0" : text.substr (0, colon);
+      const std::string line = colon == std::string::npos ? text : text.substr (colon + 1);
+
+      for (const std::string & number : { chip, line }) {
+
+        if (number.empty() || number.size() > 5 ||
+            number.find_first_not_of ("0123456789") != std::string::npos) {
+
+          throw std::invalid_argument ("invalid value " + j.dump() + " for \"rts-gpio\", expected: "
+                                       "the number of a line, \"7\", or of a chip and a line, \"1:7\"");
+        }
+      }
+      rtu.setRtsGpio (std::stoi (line), std::stoi (chip));
+    }
+
+    // -------------------------------------------------------------------------
+    // Adds to warnings the keys of j that are not known
+    static void checkKeys (const nlohmann::json & j, const std::vector<std::string> & known,
+                           const std::string & place, std::vector<std::string> & warnings) {
+
+      for (auto it = j.begin(); j.is_object() && it != j.end(); ++it) {
+        const std::string & key = it.key();
+
+        // These ones belong to the user
+        if (key.compare (0, 1, "_") != 0 && key != "name" &&
+            std::find (known.begin(), known.end(), key) == known.end()) {
+
+          warnings.push_back (place + "unknown key \"" + key + "\", ignored");
+        }
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    static std::string element (const std::string & place, const char * key, size_t i) {
+
+      return place + key + "[" + std::to_string (i) + "]: ";
+    }
+
+    // -------------------------------------------------------------------------
+    void checkDevice (const nlohmann::json & j, std::vector<std::string> known,
+                      const std::string & place, std::vector<std::string> & warnings) {
+
+      for (const char * key : { "mode", "connection", "settings", "debug", "response-timeout",
+                                "byte-timeout", "indication-timeout", "recovery-link",
+                                "max-slave-quirk", "broadcast-reply-quirk", "rtu" }) {
+
+        known.push_back (key);
+      }
+      checkKeys (j, known, place, warnings);
+
+      const auto rtu = j.find ("rtu");
+      if (rtu != j.end()) {
+
+        checkKeys (*rtu, { "mode", "rts", "rts-gpio", "rts-delay" }, place + "rtu: ", warnings);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    void checkSlaves (const nlohmann::json & j, const std::string & place,
+                      std::vector<std::string> & warnings) {
+      const auto slaves = j.find ("slaves");
+
+      for (size_t i = 0; slaves != j.end() && i < slaves->size(); i++) {
+        const nlohmann::json & s = (*slaves) [i];
+        const std::string slave = element (place, "slaves", i);
+
+        checkKeys (s, { "id", "pdu-adressing", "blocks" }, slave, warnings);
+        const auto blocks = s.find ("blocks");
+        for (size_t k = 0; blocks != s.end() && k < blocks->size(); k++) {
+
+          checkKeys ( (*blocks) [k], { "table", "quantity", "starting-address", "data-type",
+                                       "endian", "values", "values-address" },
+                      element (slave, "blocks", k), warnings);
+        }
+      }
+    }
 
     // -------------------------------------------------------------------------
     static bool getTimeout (const nlohmann::json & j, const char * key, double & ms) {
@@ -683,6 +874,19 @@ namespace Modbus {
 
           dev->setDebug (b);
         }
+        // Before the slaves, whose address may need it
+        if (get (config, "max-slave-quirk", b) && b) {
+
+          dev->enableQuirks (QuirkMaxSlave);
+        }
+        if (get (config, "broadcast-reply-quirk", b) && b) {
+
+          dev->enableQuirks (QuirkReplyToBroadcast);
+        }
+        if (getTimeout (config, "indication-timeout", ms)) {
+
+          dev->setIndicationTimeout (ms / 1000);
+        }
         if (getTimeout (config, "response-timeout", ms)) {
 
           dev->setResponseTimeout (ms / 1000);
@@ -700,10 +904,23 @@ namespace Modbus {
 
           if (get (*rtu, "mode", mode)) {
 
-            // No effect on the port, which is not open yet: only open() creates it
-            dev->rtu().setSerialMode (mode);
+            // Applied by open(), except on the systems without this mode
+            if (! dev->rtu().setSerialMode (mode) && mode == Rs485) {
+
+              traceNoRs485 (dev->rtu(), errno);
+            }
           }
-          if (get (*rtu, "rts", rts)) {
+          const bool hasRts = get (*rtu, "rts", rts);
+          const auto gpio = rtu->find ("rts-gpio");
+          if (gpio != rtu->end()) {
+
+            if (! hasRts || rts == RtsNone) {
+
+              throw std::invalid_argument ("\"rts-gpio\" needs \"rts\": \"down\" or \"up\"");
+            }
+            setRtsGpio (dev->rtu(), *gpio);
+          }
+          if (hasRts) {
 
             dev->rtu().setRts (rts);
           }

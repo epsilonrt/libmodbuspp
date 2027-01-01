@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@epsilonrt.fr>
+Date: Fri, 1 Jan 2027 12:00:00 +0100
+Subject: [PATCH] don't share the port of a server on Windows
+
+On Windows, SO_REUSEADDR lets a second program listen to a port that is already
+used, without any error: one of them never receives the connections.
+
+Signed-off-by: epsilonrt <epsilonrt@epsilonrt.fr>
+---
+ src/modbus-tcp.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/modbus-tcp.c b/src/modbus-tcp.c
+index 335dc41..9b1ff61 100644
+--- a/src/modbus-tcp.c
++++ b/src/modbus-tcp.c
+@@ -6,6 +6,7 @@
+  *
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: no FD_SETSIZE limit on Windows
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-31: tell why a connection fails, or is lost
++ * Modified for libmodbuspp by Pascal JEAN, 2027-01-01: a Windows server does not share its port
+  */
+ 
+ // clang-format off
+@@ -756,7 +757,7 @@ int modbus_tcp_listen(modbus_t *ctx, int nb_connection)
+ 
+     enable = 1;
+ #ifdef _WIN32
+-    if (setsockopt(new_s, SOL_SOCKET, SO_REUSEADDR, (const char *)&enable, sizeof(enable)) == -1) {
++    if (setsockopt(new_s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&enable, sizeof(enable)) == -1) {
+ #else
+     if (setsockopt(new_s, SOL_SOCKET, SO_REUSEADDR, (const void *)&enable, sizeof(enable)) == -1) {
+ #endif
+@@ -889,7 +890,8 @@ int modbus_tcp_pi_listen(modbus_t *ctx, int nb_connection)
+         } else {
+             int enable = 1;
+ #ifdef _WIN32
+-            rc = setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char *)&enable, sizeof(enable));
++            /* On Windows, SO_REUSEADDR lets several programs listen to the same port */
++            rc = setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&enable, sizeof(enable));
+ #else
+             rc = setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const void *)&enable, sizeof(enable));
+ #endif
+-- 
+2.39.5
+

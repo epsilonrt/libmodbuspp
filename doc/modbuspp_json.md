@@ -64,12 +64,16 @@ Other fields are optional, here is their description:
 - `debug`: If `true`, enables debug mode to display Modbus requests and responses. Related function: `Device::setDebug()`.
 - `response-timeout`: Response timeout in milliseconds. Related function: `Device::setResponseTimeout()`.
 - `byte-timeout`: Timeout for each received byte in milliseconds. Related function: `Device::setByteTimeout()`.
+- `indication-timeout`: Server or router only: maximum time without any request in milliseconds, no limit by default. A TCP client that stays silent for longer is disconnected. Related function: `Device::setIndicationTimeout()`.
 - `rtu`: Object for RTU-specific parameters.
-  - `mode`: Serial line mode, can be `rs485` or `rs232`. **`rs485` has no effect in this file for now**: the driver of the port only accepts it once the port is open, call `RtuLayer::setSerialMode()` after `open()`. Most USB-RS485 adapters do not need it.
+  - `mode`: Serial line mode, can be `rs485` or `rs232`. With `rs485`, the driver of the port changes the direction of the line itself, with its RTS signal. Only some ports have this mode, under Linux: the UART of a Raspberry Pi, for example. Otherwise, a warning is given and the port is used all the same: most USB-RS485 adapters do not need it. Related function: `RtuLayer::setSerialMode()`.
   - `rts`: RTS line state, can be `up`, `down`, or `none`, default is `none`. Related function: `RtuLayer::setRts()`.
+  - `rts-gpio`: Line of a GPIO chip used instead of the RTS signal of the port, for the RS485 drivers whose direction is given by a pin of the board. `"7"` is the line 7 of `/dev/gpiochip0`, `"1:7"` that of `/dev/gpiochip1`; the command `gpioinfo` gives these numbers. It needs Linux 5.10 or later, and a user in the group of `/dev/gpiochip*`. `rts` is then mandatory: with `down`, the line is high when sending, as most of the drivers need, and with `up` it is low when sending. The port does not open if the line cannot be used. Related function: `RtuLayer::setRtsGpio()`.
   - `rts-delay`: RTS line delay in **microseconds**, the duration of one character by default. Related function: `RtuLayer::setRtsDelay()`.
 - `recovery-link`: Enables automatic reconnection in case of link loss. A master then repeats its request until it succeeds: its functions do not return as long as the link is lost. Related function: `Device::setRecoveryLink()`.
 - `max-clients`: Server or router in TCP only: maximum number of clients connected at the same time, from 1 to 60, 8 by default. Related function: `Server::setMaxClients()`.
+- `max-slave-quirk`: If `true`, accepts the slave addresses 248 to 255, which the Modbus specification reserves. In a router, the router and the master of this slave both need it. Related function: `Device::enableQuirks()` with `QuirkMaxSlave`.
+- `broadcast-reply-quirk`: If `true`, a master expects a response to a write request to the address 0, for the devices that send one in spite of the specification. Related function: `Device::enableQuirks()` with `QuirkReplyToBroadcast`.
 
 ## Master
 
@@ -284,4 +288,17 @@ These are mistakes:
 - a value that does not fit in its type, such as `70000` or `1.5` for a `uint16`,
 - more values than elements in the block.
 
-The fields unknown to modbuspp are ignored: check their spelling if they seem to have no effect.
+These ones are accepted, but give a warning (see `setTraceHandler()`), on the standard error by default:
+
+- a field unknown to modbuspp: it is ignored. There is no warning for `name`, nor for the fields that begin with an underscore `_`,
+- a slave declared in two masters of a router: only the last one is used.
+
+```
+WARNING server.json: slaves[0]: unknown key "block", ignored
+```
+
+## Name of the object
+
+The program gives the name of the object to use, `modbuspp-server` for example. This name may be omitted if the file only describes one object. If it describes several ones, the error message gives their names.
+
+A program can also give the text itself instead of a file, with `Device::setConfigFromText()`.

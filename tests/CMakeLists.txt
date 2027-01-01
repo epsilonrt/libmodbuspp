@@ -19,19 +19,32 @@ cmake_minimum_required(VERSION 3.16)
 
 # Tests without any hardware ---------------------------------------------------
 set(tests test-api test-byte-order test-data test-json test-serial-settings test-tcp-loopback
-  test-tcp-clients test-server-safety test-router test-trace test-open-error test-tcp-late-response)
+  test-tcp-clients test-server-safety test-server-events test-router test-trace test-open-error test-tcp-late-response)
 if(UNIX)
   # They need pseudo-terminals
   list(APPEND tests test-rtu-silence test-rtu-shared-line test-rtu-recovery test-rtu-broadcast
-    test-rtu-late-response test-rtu-rts)
+    test-rtu-late-response test-rtu-rts test-server-poll)
+endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # They replace functions of the C library to simulate a driver
+  list(APPEND tests test-rtu-rs485 test-rtu-rts-gpio)
 endif()
 
 foreach(test ${tests})
   add_executable(${test} ${test}/main.cpp)
   target_link_libraries(${test} PRIVATE modbuspp::modbuspp)
   add_test(NAME ${test} COMMAND ${test})
-  set_tests_properties(${test} PROPERTIES TIMEOUT 60)
+  set_tests_properties(${test} PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
 endforeach()
+# All the JSON files of the project, separated by commas
+file(GLOB_RECURSE json_files "${PROJECT_SOURCE_DIR}/examples/master/*.json"
+  "${PROJECT_SOURCE_DIR}/examples/server/*.json" "${PROJECT_SOURCE_DIR}/examples/router/*.json"
+  "${PROJECT_SOURCE_DIR}/doc/modbuspp_json*.md")
+string(REPLACE ";" "," json_files "${json_files}")
+add_test(NAME test-json-files COMMAND test-json "${json_files}")
+set_tests_properties(test-json-files PROPERTIES TIMEOUT 60
+  WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles")
 if(WIN32)
   # These tests also open sockets themselves
   target_link_libraries(test-tcp-clients PRIVATE ws2_32)

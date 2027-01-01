@@ -48,13 +48,23 @@ int main () {
   Server srv (Tcp, "127.0.0.1", "15050");
   srv.addSlave (1).setBlock (HoldingRegister, 1);
   CHECK (srv.open() && srv.openError().empty());
-#ifndef _WIN32
-  // SO_REUSEADDR allows it on Windows
   Server second (Tcp, "127.0.0.1", "15050");
   errno = 0;
   CHECK (!second.open() && errno == EADDRINUSE);
   CHECK (startsWith (second.openError(), "127.0.0.1:15050: "));
-#endif
+
+  // The port is free as soon as the server is closed, even if it had a client
+  {
+    Server first (Tcp, "127.0.0.1", "15055");
+    first.addSlave (1).setBlock (HoldingRegister, 1);
+    for (int i = 0; i < 3; i++) {
+      uint16_t value;
+      CHECK (first.open() && first.run());
+      Master mb (Tcp, "127.0.0.1", "15055");
+      CHECK (mb.open() && mb.addSlave (1).readRegisters (1, &value) == 1);
+      first.close();
+    }
+  }
 
   // Router: the master that failed
   Router router (Tcp, "127.0.0.1", "15052");

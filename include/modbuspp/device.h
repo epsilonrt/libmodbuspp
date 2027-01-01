@@ -192,6 +192,25 @@ namespace Modbus {
       bool setConfig (const std::string & jsonfile, const std::string & key = std::string());
 
       /**
+       * @brief Setting the config from a text in JSON format
+       *
+       * As setConfig(), for a program that has the content of the file in memory. The
+       * messages of the exceptions do not give any file name.
+       *
+       * With both functions, @b key may be empty if the text only describes one object:
+       * the object itself, or a single named object.
+       *
+       * The unknown keys do not change anything: a @b TraceWarning message gives
+       * each of them, see setTraceHandler(). The names that begin with an underscore
+       * are comments, and @b name is free: there is no message for them.
+       *
+       * @param text JSON text
+       * @param key name of the object that describes this device
+       * @return true if set, false otherwise (because it was done before)
+       */
+      bool setConfigFromText (const std::string & text, const std::string & key = std::string());
+
+      /**
        * @brief Returns the connection used
        * 
        * Serial port or host depending on the backend.

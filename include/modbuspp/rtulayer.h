@@ -99,7 +99,9 @@ namespace Modbus {
       /**
        * @brief Set the serial mode
        *
-       * This function shall set the selected serial mode @b mode.
+       * This function shall set the selected serial mode @b mode. If the port is not
+       * open yet, the mode is set by Device::open(), which writes a @b TraceWarning
+       * message if the driver of the port does not have it, see setTraceHandler().
        *
        * @return true if successful.
        * Otherwise it shall return false and set errno.
@@ -193,6 +195,36 @@ namespace Modbus {
       bool setCustomRts (std::function<void (bool on)> callback);
 
       /**
+       * @brief Use a GPIO line instead of the RTS signal of the port
+       *
+       * For the RS485 drivers whose direction is given by a pin of the board. It needs
+       * Linux 5.10 or later, but no root privileges: the user must be in the group of
+       * @b /dev/gpiochipN. Nothing depends on the board: the numbers are those of the
+       * kernel, given by the command @b gpioinfo.
+       *
+       * The levels are those of a RTS signal, which is active low. With
+       * setRts (RtsDown), the line is high when sending, as most of the drivers need,
+       * and low the rest of the time. With setRts (RtsUp), it is the opposite.
+       *
+       * The line is taken by Device::open() and released by Device::close(). If it
+       * cannot be used, open() fails and Device::openError() tells why.
+       * It replaces the function of setCustomRts().
+       *
+       * @param line number of the line in the chip
+       * @param chip N of @b /dev/gpiochipN
+       * @throw std::invalid_argument if a number is negative
+       */
+      void setRtsGpio (int line, int chip = 0);
+
+      /**
+       * @brief GPIO line used for RTS, for the messages of a program
+       *
+       * @return the numbers of the line, with the names given by the system if the port
+       * is open. An empty string without setRtsGpio().
+       */
+      std::string rtsGpio() const;
+
+      /**
        * @overload
        *
        * @note On Windows, the CRC of the message is always recalculated.
@@ -257,6 +289,11 @@ namespace Modbus {
       RtuLayer (Private &dd);
 
     private:
+      friend class Device;
+      // Throw a std::runtime_error, with errno
+      void openRtsGpio();
+      void closeRtsGpio();
+
       PIMP_DECLARE_PRIVATE (RtuLayer)
   };
 }

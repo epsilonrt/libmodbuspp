@@ -60,7 +60,7 @@ static void test (const char * type, const char * text, T value, const uint8_t (
     // In the library
     const char * const file = "test-byte-order.json";
     std::ofstream (file) <<
-      "{\"mode\":\"tcp\",\"connection\":\"127.0.0.1\",\"settings\":\"15060\",\"slaves\":[{\"id\":1,"
+      "{\"mode\":\"tcp\",\"connection\":\"127.0.0.1\",\"settings\":\"15082\",\"slaves\":[{\"id\":1,"
       "\"blocks\":[{\"table\":\"holding-register\",\"quantity\":1,\"data-type\":\"" << type <<
       "\",\"endian\":\"" << o.name << "\",\"values\":[" << text << "]}]}]}";
     Server server ((std::string (file)));
