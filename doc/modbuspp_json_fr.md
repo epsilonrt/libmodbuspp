@@ -65,12 +65,15 @@ Les autres champs sont optionnels, voici leur description :
 - `debug`: Si `true`, active le mode débogage pour afficher les requêtes et réponses Modbus. La fonction liée est `Device::setDebug()`.  
 - `response-timeout`: Délai d'attente pour la réponse en millisecondes. La fonction liée est `Device::setResponseTimeout()`.  
 - `byte-timeout`: Délai d'attente pour chaque octet reçu en millisecondes. La fonction liée est `Device::setByteTimeout()`.
+- `indication-timeout`: Serveur ou routeur seulement : durée maximale sans requête en millisecondes, sans limite par défaut. Un client TCP silencieux plus longtemps est déconnecté. La fonction liée est `Device::setIndicationTimeout()`.
 - `rtu`: Objet pour les paramètres spécifiques au mode RTU.
   - `mode`: Mode de la ligne série, peut être `rs485` ou `rs232`. **`rs485` n'a pas d'effet dans ce fichier pour l'instant** : le pilote du port ne l'accepte qu'une fois le port ouvert, il faut appeler `RtuLayer::setSerialMode()` après `open()`. La plupart des adaptateurs USB-RS485 n'en ont pas besoin.
   - `rts`: État de la ligne RTS, peut être `up` ou `down` ou `none`, par défaut `none`. La fonction liée est `RtuLayer::setRts()`.  
   - `rts-delay`: Délai en **microsecondes** pour la ligne RTS, par défaut la durée d'un caractère. La fonction liée est `RtuLayer::setRtsDelay()`.  
 - `recovery-link`: active la reconnexion automatique en cas de perte de liaison. Un maître répète alors sa requête jusqu'à ce qu'elle réussisse : ses fonctions ne rendent pas la main tant que la liaison est perdue. La fonction liée est `Device::setRecoveryLink()`.  
 - `max-clients`: Serveur ou routeur en TCP seulement : nombre maximal de clients connectés en même temps, de 1 à 60, 8 par défaut. La fonction liée est `Server::setMaxClients()`.  
+- `max-slave-quirk`: Si `true`, accepte les adresses d'esclave 248 à 255, réservées par la norme Modbus. Dans un routeur, il le faut pour le routeur et pour le maître de cet esclave. La fonction liée est `Device::enableQuirks()` avec `QuirkMaxSlave`.
+- `broadcast-reply-quirk`: Si `true`, un maître attend une réponse à une requête d'écriture à l'adresse 0, pour les appareils qui en envoient une malgré la norme. La fonction liée est `Device::enableQuirks()` avec `QuirkReplyToBroadcast`.
 
 ## Master
 
@@ -285,4 +288,17 @@ Sont des erreurs :
 - une valeur que son type ne peut pas contenir, comme `70000` ou `1.5` pour un `uint16`,
 - plus de valeurs que d'éléments dans le bloc.
 
-Les champs inconnus de modbuspp sont ignorés : vérifiez leur orthographe s'ils semblent sans effet.
+Ce qui suit est accepté, mais donne un avertissement (voir `setTraceHandler()`), sur la sortie d'erreur par défaut :
+
+- un champ inconnu de modbuspp : il est ignoré. Il n'y a pas d'avertissement pour `name`, ni pour les champs qui commencent par un tiret bas `_`,
+- un esclave déclaré dans deux maîtres d'un routeur : seul le dernier est utilisé.
+
+```
+WARNING server.json: slaves[0]: unknown key "block", ignored
+```
+
+## Nom de l'objet
+
+Le programme donne le nom de l'objet à utiliser, `modbuspp-server` par exemple. Ce nom peut être omis si le fichier ne décrit qu'un objet. S'il en décrit plusieurs, le message d'erreur donne leurs noms.
+
+Un programme peut aussi donner le texte lui-même au lieu d'un fichier, avec `Device::setConfigFromText()`.

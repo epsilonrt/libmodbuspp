@@ -166,6 +166,34 @@ namespace Modbus {
 
   // ---------------------------------------------------------------------------
   // virtual
+  void Router::Private::checkConfig (const nlohmann::json & config,
+                                     std::vector<std::string> & warnings) const {
+    std::map<int, size_t> owner; // index of the master of each slave
+
+    Json::checkDevice (config, { "masters", "max-clients" }, "", warnings);
+    for (size_t i = 0; config.contains ("masters") && i < config["masters"].size(); i++) {
+      const json & m = config["masters"][i];
+      const std::string place = "masters[" + std::to_string (i) + "]: ";
+
+      Json::checkDevice (m, { "slaves" }, place, warnings);
+      Json::checkSlaves (m, place, warnings);
+      for (size_t k = 0; m.contains ("slaves") && k < m["slaves"].size(); k++) {
+        const int id = Json::get<int> (m["slaves"][k], "id");
+        const auto previous = owner.find (id);
+
+        if (previous != owner.end() && previous->second != i) {
+
+          warnings.push_back (place + "slaves[" + std::to_string (k) + "]: the slave " +
+                              std::to_string (id) + " is also in masters[" +
+                              std::to_string (previous->second) + "], which is not used for it");
+        }
+        owner[id] = i;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // virtual
   bool Router::Private::open() {
 
     bool isOk = true;

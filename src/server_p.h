@@ -38,6 +38,8 @@ namespace Modbus {
       virtual void setBackend (Net net, const std::string & connection,
                                const std::string & settings);
       virtual void setConfig (const nlohmann::json & config);
+      virtual void checkConfig (const nlohmann::json & config,
+                                std::vector<std::string> & warnings) const;
 
       virtual bool open();
       virtual void close();

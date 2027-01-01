@@ -32,6 +32,14 @@ foreach(test ${tests})
   add_test(NAME ${test} COMMAND ${test})
   set_tests_properties(${test} PROPERTIES TIMEOUT 60)
 endforeach()
+# All the JSON files of the project, separated by commas
+file(GLOB_RECURSE json_files "${PROJECT_SOURCE_DIR}/examples/master/*.json"
+  "${PROJECT_SOURCE_DIR}/examples/server/*.json" "${PROJECT_SOURCE_DIR}/examples/router/*.json"
+  "${PROJECT_SOURCE_DIR}/doc/modbuspp_json*.md")
+string(REPLACE ";" "," json_files "${json_files}")
+add_test(NAME test-json-files COMMAND test-json "${json_files}")
+set_tests_properties(test-json-files PROPERTIES TIMEOUT 60
+  WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles")
 if(WIN32)
   # These tests also open sockets themselves
   target_link_libraries(test-tcp-clients PRIVATE ws2_32)

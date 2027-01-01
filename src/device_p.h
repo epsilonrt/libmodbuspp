@@ -18,6 +18,9 @@
 
 #include <fstream>
 #include <exception>
+#include <istream>
+#include <string>
+#include <vector>
 #include <modbuspp/device.h>
 #include <modbuspp/netlayer.h>
 #include "json_p.h"
@@ -33,8 +36,13 @@ namespace Modbus {
                                const std::string & settings);
       virtual void setConfig (const nlohmann::json & config);
 
+      virtual void checkConfig (const nlohmann::json & config,
+                                std::vector<std::string> & warnings) const;
+
       void setConfigFromFile (const std::string & jsonfile,
                               const std::string & key);
+      void setConfigFromStream (std::istream & is, const std::string & name,
+                                const std::string & key);
 
       virtual bool open();
       virtual void close();

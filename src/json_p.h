@@ -48,6 +48,12 @@ namespace Modbus {
     void setConfig (Server * s, const nlohmann::json & config);
     void setConfig (Router * s, const nlohmann::json & config);
 
+    // Keys without any effect, e.g. misspelled. The config was accepted by setConfig().
+    void checkDevice (const nlohmann::json & j, std::vector<std::string> known,
+                      const std::string & place, std::vector<std::string> & warnings);
+    void checkSlaves (const nlohmann::json & j, const std::string & place,
+                      std::vector<std::string> & warnings);
+
     void writeBits (BufferedSlave * s, const nlohmann::json & block, int addr, int nmemb);
     void getBitValues (std::vector<uint8_t> & data, int nmemb, const nlohmann::json & values);
     void writeRegisters (BufferedSlave * s, const nlohmann::json & block, int addr);

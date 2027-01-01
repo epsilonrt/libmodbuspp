@@ -349,6 +349,15 @@ namespace Modbus {
 
   // ---------------------------------------------------------------------------
   // virtual
+  void Server::Private::checkConfig (const nlohmann::json & config,
+                                     std::vector<std::string> & warnings) const {
+
+    Json::checkDevice (config, { "slaves", "max-clients" }, "", warnings);
+    Json::checkSlaves (config, "", warnings);
+  }
+
+  // ---------------------------------------------------------------------------
+  // virtual
   void Server::Private::setBackend (Net net, const std::string & connection,
                                     const std::string & settings) {
 
