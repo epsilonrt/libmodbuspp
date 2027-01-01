@@ -628,6 +628,14 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
+  // The port may work all the same: most USB adapters do not need this mode
+  static void traceNoRs485 (const RtuLayer & rtu, int error) {
+
+    trace (TraceWarning, "WARNING " + rtu.port() + ": the RS485 mode is not available on this port (" +
+           modbus_strerror (error) + ")");
+  }
+
+  // ---------------------------------------------------------------------------
   bool
   Device::Private::open () {
 
@@ -650,6 +658,15 @@ namespace Modbus {
       // driver when opening the port as a start bit.
 
       std::this_thread::sleep_for (std::chrono::milliseconds (20));
+      if (backend->net() == Rtu) {
+        RtuLayer & rtu = *static_cast<RtuLayer *> (backend);
+
+        // libmodbus has just asked for this mode: asks again, to know the answer
+        if (rtu.serialMode() == Rs485 && ! rtu.setSerialMode (Rs485)) {
+
+          traceNoRs485 (rtu, errno);
+        }
+      }
       return true;
     }
     return false;
@@ -838,8 +855,11 @@ namespace Modbus {
 
           if (get (*rtu, "mode", mode)) {
 
-            // No effect on the port, which is not open yet: only open() creates it
-            dev->rtu().setSerialMode (mode);
+            // Applied by open(), except on the systems without this mode
+            if (! dev->rtu().setSerialMode (mode) && mode == Rs485) {
+
+              traceNoRs485 (dev->rtu(), errno);
+            }
           }
           if (get (*rtu, "rts", rts)) {
 

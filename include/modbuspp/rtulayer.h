@@ -99,7 +99,9 @@ namespace Modbus {
       /**
        * @brief Set the serial mode
        *
-       * This function shall set the selected serial mode @b mode.
+       * This function shall set the selected serial mode @b mode. If the port is not
+       * open yet, the mode is set by Device::open(), which writes a @b TraceWarning
+       * message if the driver of the port does not have it, see setTraceHandler().
        *
        * @return true if successful.
        * Otherwise it shall return false and set errno.

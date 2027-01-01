@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@epsilonrt.fr>
+Date: Fri, 1 Jan 2027 12:00:00 +0100
+Subject: [PATCH] apply the RS485 mode when the serial port is opened
+
+modbus_rtu_set_serial_mode() needed an open port: a mode chosen before, or a
+port opened again by the link recovery, stayed in RS232 mode. The mode is now
+kept and applied at each opening.
+
+Signed-off-by: epsilonrt <epsilonrt@epsilonrt.fr>
+---
+ src/modbus-rtu.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index 072a44a..9d30749 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -16,6 +16,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: silence of 3.5 characters of 11 bits at least
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: refuse a baud rate that the port cannot use
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-31: RTS mode chosen before the opening
++ * Modified for libmodbuspp by Pascal JEAN, 2027-01-01: RS485 mode chosen before the opening
+  * Modified for libmodbuspp by Pascal JEAN, 2027-01-01: build with musl
+  */
+ 
+@@ -1228,6 +1229,14 @@ static int _modbus_rtu_connect(modbus_t *ctx)
+     }
+ #endif
+ 
++#if HAVE_DECL_TIOCSRS485
++    if (ctx_rtu->serial_mode == MODBUS_RTU_RS485) {
++        /* Chosen before the opening, or port opened again. Many drivers don't have
++           this mode: modbus_rtu_set_serial_mode() tells it if it is called now. */
++        modbus_rtu_set_serial_mode(ctx, MODBUS_RTU_RS485);
++    }
++#endif
++
+ #if HAVE_DECL_TIOCM_RTS
+     if (ctx_rtu->rts != MODBUS_RTU_RTS_NONE) {
+         /* The driver of the port has just set RTS: don't keep the bus */
+@@ -1265,6 +1274,12 @@ int modbus_rtu_set_serial_mode(modbus_t *ctx, int mode)
+         modbus_rtu_t *ctx_rtu = ctx->backend_data;
+         struct serial_rs485 rs485conf;
+ 
++        if (ctx->s < 0 && (mode == MODBUS_RTU_RS485 || mode == MODBUS_RTU_RS232)) {
++            /* Applied when the port is opened */
++            ctx_rtu->serial_mode = mode;
++            return 0;
++        }
++
+         if (mode == MODBUS_RTU_RS485) {
+             // Get
+             if (ioctl(ctx->s, TIOCGRS485, &rs485conf) < 0) {
+-- 
+2.39.5
+

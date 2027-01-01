@@ -26,6 +26,11 @@ if(UNIX)
     test-rtu-late-response test-rtu-rts test-server-poll)
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # They replace functions of the C library to simulate a driver
+  list(APPEND tests test-rtu-rs485)
+endif()
+
 foreach(test ${tests})
   add_executable(${test} ${test}/main.cpp)
   target_link_libraries(${test} PRIVATE modbuspp::modbuspp)

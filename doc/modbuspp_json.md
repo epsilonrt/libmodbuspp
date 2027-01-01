@@ -66,7 +66,7 @@ Other fields are optional, here is their description:
 - `byte-timeout`: Timeout for each received byte in milliseconds. Related function: `Device::setByteTimeout()`.
 - `indication-timeout`: Server or router only: maximum time without any request in milliseconds, no limit by default. A TCP client that stays silent for longer is disconnected. Related function: `Device::setIndicationTimeout()`.
 - `rtu`: Object for RTU-specific parameters.
-  - `mode`: Serial line mode, can be `rs485` or `rs232`. **`rs485` has no effect in this file for now**: the driver of the port only accepts it once the port is open, call `RtuLayer::setSerialMode()` after `open()`. Most USB-RS485 adapters do not need it.
+  - `mode`: Serial line mode, can be `rs485` or `rs232`. With `rs485`, the driver of the port changes the direction of the line itself, with its RTS signal. Only some ports have this mode, under Linux: the UART of a Raspberry Pi, for example. Otherwise, a warning is given and the port is used all the same: most USB-RS485 adapters do not need it. Related function: `RtuLayer::setSerialMode()`.
   - `rts`: RTS line state, can be `up`, `down`, or `none`, default is `none`. Related function: `RtuLayer::setRts()`.
   - `rts-delay`: RTS line delay in **microseconds**, the duration of one character by default. Related function: `RtuLayer::setRtsDelay()`.
 - `recovery-link`: Enables automatic reconnection in case of link loss. A master then repeats its request until it succeeds: its functions do not return as long as the link is lost. Related function: `Device::setRecoveryLink()`.
