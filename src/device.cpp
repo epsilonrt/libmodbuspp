@@ -653,6 +653,22 @@ namespace Modbus {
       }
     }
 
+    if (backend->net() == Rtu) {
+
+      // First: the driver must already listen when the port is opened
+      try {
+
+        static_cast<RtuLayer *> (backend)->openRtsGpio();
+      }
+      catch (const std::runtime_error & e) {
+        const int savedErrno = errno;
+
+        openError = linkName (*backend) + ": " + e.what();
+        errno = savedErrno;
+        return false;
+      }
+    }
+
     if (modbus_connect (ctx()) == 0) {
       // avoid that the slave takes the pulse of 40μs created by the
       // driver when opening the port as a start bit.
@@ -669,7 +685,19 @@ namespace Modbus {
       }
       return true;
     }
+    const int savedErrno = errno;
+    closeRtsGpio();
+    errno = savedErrno;
     return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  void Device::Private::closeRtsGpio() {
+
+    if (backend->net() == Rtu) {
+
+      static_cast<RtuLayer *> (backend)->closeRtsGpio();
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -677,6 +705,7 @@ namespace Modbus {
   Device::Private::close() {
 
     modbus_close (ctx());
+    closeRtsGpio();
   }
 
   // ---------------------------------------------------------------------------
@@ -732,6 +761,26 @@ namespace Modbus {
   namespace Json {
 
     // -------------------------------------------------------------------------
+    // "7" or 7: line 7 of gpiochip0, "1:7": line 7 of gpiochip1
+    static void setRtsGpio (RtuLayer & rtu, const nlohmann::json & j) {
+      const std::string text = j.is_string() ? j.get<std::string>() : j.dump();
+      const size_t colon = text.find (':');
+      const std::string chip = colon == std::string::npos ? "0" : text.substr (0, colon);
+      const std::string line = colon == std::string::npos ? text : text.substr (colon + 1);
+
+      for (const std::string & number : { chip, line }) {
+
+        if (number.empty() || number.size() > 5 ||
+            number.find_first_not_of ("0123456789") != std::string::npos) {
+
+          throw std::invalid_argument ("invalid value " + j.dump() + " for \"rts-gpio\", expected: "
+                                       "the number of a line, \"7\", or of a chip and a line, \"1:7\"");
+        }
+      }
+      rtu.setRtsGpio (std::stoi (line), std::stoi (chip));
+    }
+
+    // -------------------------------------------------------------------------
     // Adds to warnings the keys of j that are not known
     static void checkKeys (const nlohmann::json & j, const std::vector<std::string> & known,
                            const std::string & place, std::vector<std::string> & warnings) {
@@ -769,7 +818,7 @@ namespace Modbus {
       const auto rtu = j.find ("rtu");
       if (rtu != j.end()) {
 
-        checkKeys (*rtu, { "mode", "rts", "rts-delay" }, place + "rtu: ", warnings);
+        checkKeys (*rtu, { "mode", "rts", "rts-gpio", "rts-delay" }, place + "rtu: ", warnings);
       }
     }
 
@@ -861,7 +910,17 @@ namespace Modbus {
               traceNoRs485 (dev->rtu(), errno);
             }
           }
-          if (get (*rtu, "rts", rts)) {
+          const bool hasRts = get (*rtu, "rts", rts);
+          const auto gpio = rtu->find ("rts-gpio");
+          if (gpio != rtu->end()) {
+
+            if (! hasRts || rts == RtsNone) {
+
+              throw std::invalid_argument ("\"rts-gpio\" needs \"rts\": \"down\" or \"up\"");
+            }
+            setRtsGpio (dev->rtu(), *gpio);
+          }
+          if (hasRts) {
 
             dev->rtu().setRts (rts);
           }

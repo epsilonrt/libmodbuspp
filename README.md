@@ -401,8 +401,15 @@ This function may be called by several threads at the same time.
 ### Direction of a RS485 driver
 
 If the adapter does not manage it, `RtuLayer::setRts()` uses the RTS signal of the
-port, and `RtuLayer::setCustomRts()` replaces this signal by a function, for example
-to drive a GPIO (not on Windows):
+port. On Linux, `RtuLayer::setRtsGpio()` replaces this signal by a GPIO line, without
+root privileges; in a JSON file, this is the key `rts-gpio`:
+
+```cpp
+mb.rtu().setRts (Modbus::RtsDown); // high when sending
+mb.rtu().setRtsGpio (7); // line 7 of /dev/gpiochip0
+```
+
+`RtuLayer::setCustomRts()` replaces it by any function (not on Windows):
 
 ```cpp
 mb.rtu().setCustomRts ([&gpio] (bool on) { gpio.write (on); });

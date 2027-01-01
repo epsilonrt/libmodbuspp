@@ -268,6 +268,7 @@ namespace Modbus {
       return false;
     }
     rtu::RtsCallbacks::instance().remove (d->ctx);
+    d->gpioChip = -1;
     return true;
   }
 
@@ -285,7 +286,63 @@ namespace Modbus {
       return false;
     }
     rtu::RtsCallbacks::instance().set (d->ctx, callback);
+    d->gpioChip = -1;
     return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  void RtuLayer::setRtsGpio (int line, int chip) {
+    PIMP_D (RtuLayer);
+
+    if (chip < 0 || line < 0) {
+
+      throw std::invalid_argument ("The numbers of a GPIO line cannot be negative");
+    }
+    // Without RTS control on this system, openRtsGpio() gives the error
+    setCustomRts ([d] (bool on) {
+      if (d->gpio) {
+
+        d->gpio->set (on);
+      }
+    });
+    d->gpioChip = chip;
+    d->gpioLine = line;
+  }
+
+  // ---------------------------------------------------------------------------
+  std::string RtuLayer::rtsGpio() const {
+    PIMP_D (const RtuLayer);
+
+    if (d->gpio) {
+
+      return d->gpio->description();
+    }
+    return d->gpioChip < 0 ? std::string() : "gpiochip" + std::to_string (d->gpioChip) +
+           " line " + std::to_string (d->gpioLine);
+  }
+
+  // ---------------------------------------------------------------------------
+  void RtuLayer::openRtsGpio() {
+    PIMP_D (RtuLayer);
+
+    if (d->gpioChip >= 0 && ! d->gpio) {
+      const SerialRts mode = rts();
+
+      if (mode != RtsUp && mode != RtsDown && mode != UnknownRts) {
+
+        errno = EINVAL;
+        throw std::runtime_error ("The GPIO line of RTS needs the mode RtsUp or RtsDown");
+      }
+      // The level between two transmissions
+      d->gpio.reset (new RtsGpio (d->gpioChip, d->gpioLine, mode == RtsDown));
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  void RtuLayer::closeRtsGpio() {
+    PIMP_D (RtuLayer);
+
+    d->gpio.reset();
   }
 
   // ---------------------------------------------------------------------------
@@ -420,7 +477,8 @@ namespace Modbus {
 
   // ---------------------------------------------------------------------------
   RtuLayer::Private::Private (const std::string & port, const std::string & settings) :
-    NetLayer::Private (Rtu, port, settings, MODBUS_RTU_MAX_ADU_LENGTH) {
+    NetLayer::Private (Rtu, port, settings, MODBUS_RTU_MAX_ADU_LENGTH),
+    gpioChip (-1), gpioLine (0) {
 
     // RTU MUST BE 8-bits
     ctx = modbus_new_rtu (systemName (port).c_str(), RtuLayer::baud (settings),

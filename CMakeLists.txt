@@ -121,6 +121,8 @@ configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/version.h.in
 include(CheckSymbolExists)
 check_symbol_exists(TIOCSRS485 sys/ioctl.h MODBUSPP_HAVE_TIOCRS485)
 check_symbol_exists(TIOCM_RTS sys/ioctl.h MODBUSPP_HAVE_TIOCM_RTS)
+# Headers of Linux 5.10 or later
+check_symbol_exists(GPIO_V2_GET_LINE_IOCTL linux/gpio.h MODBUSPP_HAVE_GPIO)
 
 # Provided by our patch of libmodbus
 set(MODBUSPP_HAVE_RTU_MULTI_SLAVES 1)

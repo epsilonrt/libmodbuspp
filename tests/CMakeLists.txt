@@ -28,14 +28,14 @@ endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # They replace functions of the C library to simulate a driver
-  list(APPEND tests test-rtu-rs485)
+  list(APPEND tests test-rtu-rs485 test-rtu-rts-gpio)
 endif()
 
 foreach(test ${tests})
   add_executable(${test} ${test}/main.cpp)
   target_link_libraries(${test} PRIVATE modbuspp::modbuspp)
   add_test(NAME ${test} COMMAND ${test})
-  set_tests_properties(${test} PROPERTIES TIMEOUT 60)
+  set_tests_properties(${test} PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
 endforeach()
 # All the JSON files of the project, separated by commas
 file(GLOB_RECURSE json_files "${PROJECT_SOURCE_DIR}/examples/master/*.json"

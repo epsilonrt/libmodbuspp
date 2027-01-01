@@ -46,6 +46,7 @@ namespace Modbus {
 
       virtual bool open();
       virtual void close();
+      void closeRtsGpio();
       inline modbus_t * ctx() {
         return backend->context();
       }
