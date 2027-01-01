@@ -46,7 +46,7 @@ namespace Modbus {
       }
       int defaultSlave (int addr) const;
       virtual bool isConnected () const;
-      std::string linkName() const; // the port, or host:service
+      static std::string linkName (const NetLayer & link); // the port, or host:service
       void printError (const char * what = nullptr) const;
 
       Device * const q_ptr;

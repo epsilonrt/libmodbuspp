@@ -89,6 +89,12 @@ int main () {
       Server srv (Rtu, portLink, "38400E1");
       srv.addSlave (10).setBlock (HoldingRegister, 1);
       srv.setRecoveryLink (recovery);
+      std::string events;
+      srv.setEventHandler ([&] (const ServerEvent & e) {
+        CHECK (e.name == portLink);
+        events += e.type == ServerEvent::LinkLost ? "lost " :
+                  e.type == ServerEvent::LinkRestored ? "restored " : "other ";
+      });
       CHECK (srv.open());
 
       adapter->request();
@@ -120,6 +126,8 @@ int main () {
         answered = adapter->hasResponse();
       }
       CHECK (answered == recovery);
+      // Nothing for the damaged request, and a loss is told only once
+      CHECK (events == (recovery ? "lost restored " : "lost "));
       srv.close();
       delete adapter;
     }

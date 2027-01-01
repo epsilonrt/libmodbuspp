@@ -90,7 +90,7 @@ namespace Modbus {
         if (!d->isOpen && d->openError.empty()) {
           const int savedErrno = errno;
 
-          d->openError = d->linkName() + ": " + modbus_strerror (savedErrno);
+          d->openError = d->linkName (*d->backend) + ": " + modbus_strerror (savedErrno);
           errno = savedErrno;
         }
       }
@@ -618,16 +618,17 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
-  std::string Device::Private::linkName() const {
+  // static
+  std::string Device::Private::linkName (const NetLayer & link) {
 
-    if (backend->net() == Tcp) {
-      const std::string & host = backend->connection();
+    if (link.net() == Tcp) {
+      const std::string & host = link.connection();
       const std::string node = host.empty() ? std::string ("*") : host;
 
       return (node.find (':') == std::string::npos ? node : "[" + node + "]")
-             + ":" + backend->settings();
+             + ":" + link.settings();
     }
-    return backend->connection();
+    return link.connection();
   }
 
   // ---------------------------------------------------------------------------

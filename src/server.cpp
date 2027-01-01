@@ -15,14 +15,17 @@
  * along with the libmodbuspp Library; if not, see <http://www.gnu.org/licenses/>.
  */
 #include "modbuspp-prefix.h"
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <vector>
 #ifdef _WIN32
 # include <winsock2.h>
+# include <ws2tcpip.h>
 #else
 # include <sys/select.h>
 # include <sys/socket.h>
+# include <netdb.h>
 # include <fcntl.h>
 # include <unistd.h>
 #endif
@@ -44,6 +47,28 @@ namespace Modbus {
       return error != ETIMEDOUT && error < MODBUS_ENOBASE;
     }
     return error != EMBBADCRC;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Address and port of the other end of a TCP connection, without any request
+  // to a name server
+  static std::string peerName (int fd) {
+    struct sockaddr_storage a;
+    socklen_t len = sizeof (a);
+    char host[NI_MAXHOST], port[NI_MAXSERV];
+
+    if (::getpeername (fd, reinterpret_cast<struct sockaddr *> (&a), &len) != 0 ||
+        ::getnameinfo (reinterpret_cast<struct sockaddr *> (&a), len, host, sizeof (host),
+                       port, sizeof (port), NI_NUMERICHOST | NI_NUMERICSERV) != 0) {
+
+      return "unknown client";
+    }
+    std::string name (host);
+    if (name.compare (0, 7, "::ffff:") == 0 && name.find ('.') != std::string::npos) {
+
+      name.erase (0, 7); // an IPv4 client of an IPv6 socket
+    }
+    return (name.find (':') == std::string::npos ? name : "[" + name + "]") + ":" + port;
   }
 
   // ---------------------------------------------------------------------------
@@ -89,6 +114,9 @@ namespace Modbus {
 
       terminate();
       Device::close();
+      PIMP_D (Server);
+      d->lostLinks.clear();
+      d->events.clear();
     }
   }
 
@@ -109,8 +137,13 @@ namespace Modbus {
         // message received ?
         const Private::Received received = d->receiveTask.get();
         errno = received.error;
-        return d->task (received.rc);
+        const int rc = d->task (received.rc);
+        const int error = errno;
+        d->dispatchEvents();
+        errno = error;
+        return rc;
       }
+      d->dispatchEvents();
       return 0;
     }
     return -1;
@@ -273,6 +306,17 @@ namespace Modbus {
   }
 
   // ---------------------------------------------------------------------------
+  void Server::setEventHandler (ServerEventHandler handler) {
+    PIMP_D (Server);
+
+    if (isOpen()) {
+
+      throw std::logic_error ("Unable to set the event handler when open !");
+    }
+    d->eventHandler = handler;
+  }
+
+  // ---------------------------------------------------------------------------
   void Server::setMessageCallback (Message::Callback cb) {
     PIMP_D (Server);
 
@@ -396,7 +440,7 @@ namespace Modbus {
 
       while (!clients.empty()) {
 
-        dropClient (clients.size() - 1);
+        dropClient (clients.size() - 1, "the server is closed");
       }
       if (sock != -1) {
 
@@ -436,6 +480,10 @@ namespace Modbus {
     }
     else if (rc == -1 && isLinkError (backend->net(), errno)) {
 
+      const int error = errno;
+
+      linkLost (q, modbus_strerror (error));
+      errno = error;
       if (q->recoveryLink()) {
 
         // If it fails, receive() waits before the next attempt
@@ -443,6 +491,7 @@ namespace Modbus {
         lost = !open();
         if (!lost) {
 
+          linkRestored (q);
           errno = 0;
           rc = 0;
         }
@@ -553,6 +602,15 @@ namespace Modbus {
 
     if (!dev->isOpen() && !reopen (dev)) {
 
+      // Without the name of the link, which the event already gives
+      const std::string prefix = linkName (dev->backend()) + ": ";
+      std::string reason = dev->openError();
+
+      if (reason.compare (0, prefix.size(), prefix) == 0) {
+
+        reason.erase (0, prefix.size());
+      }
+      linkLost (dev, reason);
       modbus_reply_exception (ctx(), req->adu(), MODBUS_EXCEPTION_GATEWAY_PATH);
       return -1;
     }
@@ -573,11 +631,23 @@ namespace Modbus {
 
       modbus_set_error_recovery (link, MODBUS_ERROR_RECOVERY_LINK);
     }
-    errno = error;
-    if (rc < 0 && errno != ETIMEDOUT && errno < MODBUS_ENOBASE) {
+    if (rc < 0 && error != ETIMEDOUT && error < MODBUS_ENOBASE) {
 
-      reopen (dev); // for the next request
+      // The error may also be that of the client, if it did not wait for its response
+      if (!currentClientHasLeft()) {
+
+        linkLost (dev, modbus_strerror (error));
+      }
+      if (reopen (dev)) { // for the next request
+
+        linkRestored (dev);
+      }
     }
+    else {
+
+      linkRestored (dev);
+    }
+    errno = error;
     return rc;
   }
 
@@ -593,6 +663,82 @@ namespace Modbus {
     }
     dev->close();
     return dev->open();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Returns true if the TCP client of the current request has closed its connection
+  bool Server::Private::currentClientHasLeft () const {
+
+    if (backend->net() != Tcp) {
+
+      return false;
+    }
+    const int fd = modbus_get_socket (ctx());
+    struct timeval tv = { 0, 0 };
+    fd_set rset;
+    char b;
+
+    FD_ZERO (&rset);
+    FD_SET (fd, &rset);
+    return ::select (fd + 1, &rset, NULL, NULL, &tv) == 1 && ::recv (fd, &b, 1, MSG_PEEK) <= 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // The handler is called at once by the thread of run(). With poll(), this may be
+  // the receiving thread: the event waits for the program.
+  void Server::Private::notify (ServerEvent::Type type, const std::string & name,
+                                const std::string & reason) {
+
+    if (!eventHandler || stopping) {
+
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lock (eventsMutex);
+
+      events.push_back ({ type, name, reason });
+    }
+    if (daemonId == std::this_thread::get_id()) {
+
+      dispatchEvents();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  void Server::Private::dispatchEvents () {
+    std::deque<ServerEvent> list;
+    {
+      std::lock_guard<std::mutex> lock (eventsMutex);
+
+      list.swap (events);
+    }
+    for (const auto & e : list) {
+
+      try {
+
+        eventHandler (e);
+      }
+      catch (...) {}
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tells only once that a link is lost, and then that it is restored
+  void Server::Private::linkLost (Device * dev, const std::string & reason) {
+
+    if (lostLinks.insert (dev).second) {
+
+      notify (ServerEvent::LinkLost, linkName (dev->backend()), reason);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  void Server::Private::linkRestored (Device * dev) {
+
+    if (lostLinks.erase (dev) > 0) {
+
+      notify (ServerEvent::LinkRestored, linkName (dev->backend()));
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -758,6 +904,8 @@ namespace Modbus {
       for (size_t n = 0; n < clients.size(); n++) {
         const size_t i = (next + n) % clients.size();
 
+        const char * reason = "silent for too long";
+
         if (waiting[i]) {
           Client & c = clients[i];
           size_t received = 0;
@@ -774,7 +922,7 @@ namespace Modbus {
 
               continue;
             }
-            dropClient (i);
+            dropClient (i, "incomplete request");
             clientLost = true;
             errno = ETIMEDOUT;
             return -1;
@@ -796,12 +944,13 @@ namespace Modbus {
           }
           // It does not read its responses: sending one more would block the
           // server, and all the other clients
+          reason = "does not read its responses";
         }
         else if (idle.count() == 0 || now - clients[i].last < idle) {
 
           continue;
         }
-        dropClient (i);
+        dropClient (i, reason);
         clientLost = true;
         errno = ETIMEDOUT;
         return -1;
@@ -920,16 +1069,18 @@ namespace Modbus {
           oldest = i;
         }
       }
-      dropClient (oldest);
+      dropClient (oldest, "too many clients");
     }
-    clients.push_back ({ fd, std::chrono::steady_clock::now(), 0 });
+    clients.push_back ({ fd, std::chrono::steady_clock::now(), 0, peerName (fd) });
     connected = clients.size();
+    notify (ServerEvent::ClientConnected, clients.back().name);
     modbus_set_socket (ctx(), fd);
   }
 
   // ---------------------------------------------------------------------------
   // Closes the connection of a client
-  void Server::Private::dropClient (size_t index) {
+  void Server::Private::dropClient (size_t index, const std::string & reason) {
+    const std::string name = clients.at (index).name;
 
     modbus_set_socket (ctx(), clients.at (index).sock);
     Device::Private::close();
@@ -940,6 +1091,7 @@ namespace Modbus {
       next--;
     }
     modbus_set_socket (ctx(), clients.empty() ? -1 : clients.back().sock);
+    notify (ServerEvent::ClientDisconnected, name, reason);
   }
 
   // ---------------------------------------------------------------------------
@@ -999,7 +1151,8 @@ namespace Modbus {
       // The client has left, or its next bytes would not be understood
       int error = errno ? errno : ECONNRESET;
 
-      dropClient (next > 0 ? next - 1 : 0);
+      dropClient (next > 0 ? next - 1 : 0, error == ECONNRESET ?
+                  "closed by the client" : modbus_strerror (error));
       clientLost = true;
       errno = error;
     }

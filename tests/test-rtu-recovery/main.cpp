@@ -120,7 +120,7 @@ int main () {
   {
     // A router replies to its client in any case, and it can be stopped
     Adapter * adapter = new Adapter;
-    Router router (Tcp, "127.0.0.1", "15051");
+    Router router (Tcp, "127.0.0.1", "15054");
     router.setRecoveryLink (true);
     Master & line = router.addMaster ("line", Rtu, portLink, settings);
     CHECK (line.setResponseTimeout (0.2));
@@ -129,7 +129,7 @@ int main () {
     CHECK (router.open());
     CHECK (router.run());
 
-    Master mb (Tcp, "127.0.0.1", "15051");
+    Master mb (Tcp, "127.0.0.1", "15054");
     Slave & slv = mb.addSlave (10);
     CHECK (mb.setResponseTimeout (3));
     CHECK (mb.open());
