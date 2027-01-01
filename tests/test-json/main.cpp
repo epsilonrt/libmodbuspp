@@ -138,7 +138,8 @@ static std::string warnings (const std::string & json, const std::string & key =
   std::string text;
 
   setTraceHandler ([&text] (TraceLevel level, const std::string & message) {
-    if (level == TraceWarning) {
+    // The RS485 mode of the serial driver only exists on Linux
+    if (level == TraceWarning && ! contains (message, "the RS485 mode is not available")) {
       text += message + "\n";
     }
   });
