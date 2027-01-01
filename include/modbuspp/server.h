@@ -16,10 +16,34 @@
  */
 #pragma once
 
+#include <functional>
+#include <string>
 #include <modbuspp/master.h>
 #include <modbuspp/bufferedslave.h>
 
 namespace Modbus {
+
+  /**
+   * @brief Something that happened to a link of a server or of a router
+   * @sa Server::setEventHandler()
+   */
+  struct ServerEvent {
+    enum Type {
+      ClientConnected, ///< a TCP client is connected
+      ClientDisconnected, ///< a TCP client has left, or was disconnected by the server
+      LinkLost, ///< the link of the server, or of a master of the router, is lost
+      LinkRestored ///< this link works again
+    };
+    Type type; ///< kind of event
+    /// Address and port of the client, serial port, or host and port of the link
+    std::string name;
+    std::string reason; ///< in English, may be empty
+  };
+
+  /**
+   * @brief Function that receives the events of a server
+   */
+  typedef std::function<void (const ServerEvent & event)> ServerEventHandler;
 
   /**
     * @class Server
@@ -180,7 +204,10 @@ namespace Modbus {
        * perform the necessary operations before responding.
        *
        * @return return the number of Modbus data of the response if successful.
-       * Otherwise it shall return -1 and set errno.
+       * Otherwise it shall return -1 and set errno: @b EMBBADCRC for a damaged
+       * request, for example, or the error of the system if the link is lost. Without
+       * setRecoveryLink(), it is also -1 when a TCP client leaves, and the server
+       * still serves the others: setEventHandler() tells the difference.
        */
       int poll (long timeoutMs = 0);
       
@@ -327,6 +354,21 @@ namespace Modbus {
        * @brief Return the maximum number of TCP clients
        */
       int maxClients() const;
+
+      /**
+       * @brief Sets the function that receives the events of the links
+       *
+       * For example to write them in a log: clients that come and leave, links lost
+       * and restored.
+       *
+       * It is called by the thread that calls poll(), or by the thread of the server
+       * after run(). It must not close nor destroy the server. Its exceptions are
+       * ignored.
+       *
+       * @param handler the function, or @b nullptr to remove it. An exception
+       * std::logic_error is thrown if the server is open.
+       */
+      void setEventHandler (ServerEventHandler handler);
 
     protected:
       class Private;

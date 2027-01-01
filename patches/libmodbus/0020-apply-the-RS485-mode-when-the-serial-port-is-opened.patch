@@ -1,0 +1,131 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@epsilonrt.fr>
+Date: Fri, 1 Jan 2027 12:00:00 +0100
+Subject: [PATCH] apply the RS485 mode when the serial port is opened
+
+modbus_rtu_set_serial_mode() needed an open port: a mode chosen before, or a
+port opened again by the link recovery, stayed in RS232 mode. The mode is now
+kept and applied at each opening. The driver keeps it after the closing: the
+mode of the port before its opening is restored.
+
+Signed-off-by: epsilonrt <epsilonrt@epsilonrt.fr>
+---
+ src/modbus-rtu-private.h |  3 +++
+ src/modbus-rtu.c         | 39 ++++++++++++++++++++++++++++++++++++---
+ 2 files changed, 39 insertions(+), 3 deletions(-)
+
+diff --git a/src/modbus-rtu-private.h b/src/modbus-rtu-private.h
+index f2a7e42..a49d9f0 100644
+--- a/src/modbus-rtu-private.h
++++ b/src/modbus-rtu-private.h
+@@ -6,6 +6,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: accept several slave addresses
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: follow the exchanges of the other slaves
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-28: silence between RTU frames
++ * Modified for libmodbuspp by Pascal JEAN, 2027-01-01: RS485 mode chosen before the opening
+  */
+ 
+ #ifndef MODBUS_RTU_PRIVATE_H
+@@ -77,6 +78,8 @@ typedef struct _modbus_rtu {
+ #endif
+ #if HAVE_DECL_TIOCSRS485
+     int serial_mode;
++    /* TRUE: the port was not in RS485 mode before, restored by the closing */
++    int restore_rs232;
+ #endif
+ #if HAVE_DECL_TIOCM_RTS
+     int rts;
+diff --git a/src/modbus-rtu.c b/src/modbus-rtu.c
+index 072a44a..dd8ced1 100644
+--- a/src/modbus-rtu.c
++++ b/src/modbus-rtu.c
+@@ -16,6 +16,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: silence of 3.5 characters of 11 bits at least
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-30: refuse a baud rate that the port cannot use
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-31: RTS mode chosen before the opening
++ * Modified for libmodbuspp by Pascal JEAN, 2027-01-01: RS485 mode chosen before the opening
+  * Modified for libmodbuspp by Pascal JEAN, 2027-01-01: build with musl
+  */
+ 
+@@ -1228,6 +1229,14 @@ static int _modbus_rtu_connect(modbus_t *ctx)
+     }
+ #endif
+ 
++#if HAVE_DECL_TIOCSRS485
++    if (ctx_rtu->serial_mode == MODBUS_RTU_RS485) {
++        /* Chosen before the opening, or port opened again. Many drivers don't have
++           this mode: modbus_rtu_set_serial_mode() tells it if it is called now. */
++        modbus_rtu_set_serial_mode(ctx, MODBUS_RTU_RS485);
++    }
++#endif
++
+ #if HAVE_DECL_TIOCM_RTS
+     if (ctx_rtu->rts != MODBUS_RTU_RTS_NONE) {
+         /* The driver of the port has just set RTS: don't keep the bus */
+@@ -1265,15 +1274,24 @@ int modbus_rtu_set_serial_mode(modbus_t *ctx, int mode)
+         modbus_rtu_t *ctx_rtu = ctx->backend_data;
+         struct serial_rs485 rs485conf;
+ 
++        if (ctx->s < 0 && (mode == MODBUS_RTU_RS485 || mode == MODBUS_RTU_RS232)) {
++            /* Applied when the port is opened */
++            ctx_rtu->serial_mode = mode;
++            return 0;
++        }
++
+         if (mode == MODBUS_RTU_RS485) {
+             // Get
+             if (ioctl(ctx->s, TIOCGRS485, &rs485conf) < 0) {
+                 return -1;
+             }
+             // Set
+-            rs485conf.flags |= SER_RS485_ENABLED;
+-            if (ioctl(ctx->s, TIOCSRS485, &rs485conf) < 0) {
+-                return -1;
++            if (!(rs485conf.flags & SER_RS485_ENABLED)) {
++                rs485conf.flags |= SER_RS485_ENABLED;
++                if (ioctl(ctx->s, TIOCSRS485, &rs485conf) < 0) {
++                    return -1;
++                }
++                ctx_rtu->restore_rs232 = TRUE;
+             }
+ 
+             ctx_rtu->serial_mode = MODBUS_RTU_RS485;
+@@ -1291,6 +1309,7 @@ int modbus_rtu_set_serial_mode(modbus_t *ctx, int mode)
+                 }
+             }
+             ctx_rtu->serial_mode = MODBUS_RTU_RS232;
++            ctx_rtu->restore_rs232 = FALSE;
+             return 0;
+         }
+ #else
+@@ -1532,6 +1551,19 @@ static void _modbus_rtu_close(modbus_t *ctx)
+     /* Restore line settings and close file descriptor in RTU mode */
+     modbus_rtu_t *ctx_rtu = ctx->backend_data;
+ 
++#if HAVE_DECL_TIOCSRS485
++    if (ctx->s >= 0 && ctx_rtu->restore_rs232) {
++        /* The driver keeps this mode for the next programs that open the port */
++        struct serial_rs485 rs485conf;
++
++        if (ioctl(ctx->s, TIOCGRS485, &rs485conf) == 0) {
++            rs485conf.flags &= ~SER_RS485_ENABLED;
++            ioctl(ctx->s, TIOCSRS485, &rs485conf);
++        }
++        ctx_rtu->restore_rs232 = FALSE;
++    }
++#endif
++
+ #if defined(_WIN32)
+     if (ctx_rtu->w_ser.fd != INVALID_HANDLE_VALUE) {
+         /* Revert settings */
+@@ -1747,6 +1779,7 @@ modbus_new_rtu(const char *device, int baud, char parity, int data_bit, int stop
+ #if HAVE_DECL_TIOCSRS485
+     /* The RS232 mode has been set by default */
+     ctx_rtu->serial_mode = MODBUS_RTU_RS232;
++    ctx_rtu->restore_rs232 = FALSE;
+ #endif
+ 
+ #if HAVE_DECL_TIOCM_RTS
+-- 
+2.39.5
+

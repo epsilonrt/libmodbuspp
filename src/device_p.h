@@ -18,6 +18,9 @@
 
 #include <fstream>
 #include <exception>
+#include <istream>
+#include <string>
+#include <vector>
 #include <modbuspp/device.h>
 #include <modbuspp/netlayer.h>
 #include "json_p.h"
@@ -33,11 +36,17 @@ namespace Modbus {
                                const std::string & settings);
       virtual void setConfig (const nlohmann::json & config);
 
+      virtual void checkConfig (const nlohmann::json & config,
+                                std::vector<std::string> & warnings) const;
+
       void setConfigFromFile (const std::string & jsonfile,
                               const std::string & key);
+      void setConfigFromStream (std::istream & is, const std::string & name,
+                                const std::string & key);
 
       virtual bool open();
       virtual void close();
+      void closeRtsGpio();
       inline modbus_t * ctx() {
         return backend->context();
       }
@@ -46,7 +55,7 @@ namespace Modbus {
       }
       int defaultSlave (int addr) const;
       virtual bool isConnected () const;
-      std::string linkName() const; // the port, or host:service
+      static std::string linkName (const NetLayer & link); // the port, or host:service
       void printError (const char * what = nullptr) const;
 
       Device * const q_ptr;

@@ -16,8 +16,10 @@
  */
 #pragma once
 
+#include <memory>
 #include <modbuspp/rtulayer.h>
 #include "netlayer_p.h"
+#include "rtsgpio_p.h"
 
 namespace Modbus {
 
@@ -26,6 +28,10 @@ namespace Modbus {
     public:
       Private (const std::string & port, const std::string & settings);
       ~Private();
+
+      int gpioChip; // -1: RTS is not a GPIO line
+      int gpioLine;
+      std::unique_ptr<RtsGpio> gpio; // while the port is open
   };
 }
 

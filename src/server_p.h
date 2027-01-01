@@ -18,8 +18,11 @@
 
 #include <atomic>
 #include <chrono>
+#include <deque>
 #include <map>
 #include <future>
+#include <mutex>
+#include <set>
 #include <thread>
 #include <vector>
 #include <modbuspp/server.h>
@@ -35,6 +38,8 @@ namespace Modbus {
       virtual void setBackend (Net net, const std::string & connection,
                                const std::string & settings);
       virtual void setConfig (const nlohmann::json & config);
+      virtual void checkConfig (const nlohmann::json & config,
+                                std::vector<std::string> & warnings) const;
 
       virtual bool open();
       virtual void close();
@@ -47,8 +52,15 @@ namespace Modbus {
 
       BufferedSlave * addSlave (int slaveAddr, Device * master);
 
+      // Result of the receiving thread, which has its own errno
+      struct Received {
+        int rc;
+        int error;
+      };
+
       static void loop (Private * d);
-      static int receive (Private * d);
+      static Received receive (Private * d);
+      int receiveRequest ();
       int waitReadable (int fd, long timeout_ms);
       int waitClient ();
       bool isComplete (int fd, size_t & received) const;
@@ -56,7 +68,15 @@ namespace Modbus {
       void broadcast (int rc);
       int reply (BufferedSlave * slv, int rc);
       void acceptClient (const std::vector<bool> & waiting);
-      void dropClient (size_t index);
+      void dropClient (size_t index, const std::string & reason);
+      bool currentClientHasLeft () const;
+
+      // Events
+      void notify (ServerEvent::Type type, const std::string & name,
+                   const std::string & reason = std::string());
+      void dispatchEvents ();
+      void linkLost (Device * dev, const std::string & reason);
+      void linkRestored (Device * dev);
 
       // A connected TCP client. The context of libmodbus only knows the socket of
       // the client being served.
@@ -64,6 +84,7 @@ namespace Modbus {
         int sock;
         std::chrono::steady_clock::time_point last; // connection or last bytes
         size_t received; // bytes of a request that is not complete yet
+        std::string name; // address and port
       };
       static const int MaxClientsLimit = 60; // 64 sockets in a fd_set on Windows
 
@@ -77,11 +98,15 @@ namespace Modbus {
       bool lost; // the link could not be opened again
       std::shared_ptr<Request> req;
       std::map <int, std::shared_ptr<BufferedSlave>> slave;
-      std::future<int> receiveTask;
+      std::future<Received> receiveTask;
       std::thread daemon;
       std::atomic<std::thread::id> daemonId; // while daemon runs, set by itself
       std::atomic<bool> running; // loop() has not returned yet
       Message::Callback messageCB;
+      ServerEventHandler eventHandler;
+      std::deque<ServerEvent> events; // not given to eventHandler yet
+      std::mutex eventsMutex; // for events: the receiving thread adds some
+      std::set<Device *> lostLinks; // already told, the server itself or its masters
 
       PIMP_DECLARE_PUBLIC (Server)
   };

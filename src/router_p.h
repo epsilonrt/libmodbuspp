@@ -27,6 +27,8 @@ namespace Modbus {
       Private (Router * q);
       virtual ~Private();
       virtual void setConfig (const nlohmann::json & config);
+      virtual void checkConfig (const nlohmann::json & config,
+                                std::vector<std::string> & warnings) const;
 
       virtual bool open();
 
