@@ -48,7 +48,8 @@ namespace Modbus {
        * For the Tcp backend :
        * - @b connection specifies the host name or IP
        * address of the host to connect to, eg. "192.168.0.5" , "::1" or
-       * "server.com". "*" value can be used to listen any addresses in server mode,
+       * "server.com". "*" value can be used to listen any addresses in server mode
+       * (on Linux, IPv4 only: use "::" for IPv4 and IPv6),
        * - @b settings is the service name/port number to connect to.
        * To use the default Modbus port use the string "502". On many Unix
        * systems, it’s convenient to use a port number greater than or equal
@@ -129,7 +130,8 @@ namespace Modbus {
        * For the Tcp backend :
        * - @b connection specifies the host name or IP
        * address of the host to connect to, eg. "192.168.0.5" , "::1" or
-       * "server.com". "*" value can be used to listen any addresses in server mode,
+       * "server.com". "*" value can be used to listen any addresses in server mode
+       * (on Linux, IPv4 only: use "::" for IPv4 and IPv6),
        * - @b settings is the service name/port number to connect to.
        * To use the default Modbus port use the string "502". On many Unix
        * systems, it’s convenient to use a port number greater than or equal
