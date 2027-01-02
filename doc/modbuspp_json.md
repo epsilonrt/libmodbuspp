@@ -54,7 +54,7 @@ The `mode`, `connection`, and `settings` fields are mandatory:
 - `mode`: Communication mode, can be `rtu` or `tcp`. Linked to the `Net` enumeration.
   - `rtu`: for a serial Modbus RTU connection.
   - `tcp`: for a TCP/IP Modbus TCP connection.
-- `connection`: Serial connection path, IP address (v4 or v6), or hostname for TCP. For a TCP server, you can use `*` to listen on all interfaces. For a serial connection, it's usually a path like `/dev/ttyS1`, `/dev/ttyUSB0`, `COM1`, etc.
+- `connection`: Serial connection path, IP address (v4 or v6), or hostname for TCP. For a TCP server, you can use `*` to listen on all interfaces; on Linux, it only accepts IPv4 clients: use `::` to accept IPv4 and IPv6. For a serial connection, it's usually a path like `/dev/ttyS1`, `/dev/ttyUSB0`, `COM1`, etc.
 - `settings`: Serial connection parameters, e.g., `38400E1` for 38400 baud, 8 data bits, even parity, 1 stop bit. `O1` is for odd parity, and `N2` for no parity with 2 stop bits, as required by the standard. `N1`, `E2` and `O2` are used if they are written, for the devices that need them, but do not follow the standard. Any other value is refused, and the port does not open if it cannot use the baud rate. What is not written takes the default value of the standard: `19200E1`, and `N` alone means `N2`. Port number, as a string, for TCP.
 
 The function related to these 3 fields is `Device::setBackend()`
