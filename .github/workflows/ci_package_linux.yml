@@ -133,6 +133,7 @@ jobs:
       run: |
         if git branch -r --contains "$GITHUB_SHA" | grep -qx ' *origin/master'; then
           echo "ON_MASTER=true" >> "$GITHUB_OUTPUT"
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
         else
           echo "Tag is not on master, skipping release"
           echo "ON_MASTER=false" >> "$GITHUB_OUTPUT"
@@ -155,6 +156,7 @@ jobs:
       if: steps.check_branch.outputs.ON_MASTER == 'true'
       uses: softprops/action-gh-release@v2
       with:
+        name: libmodbuspp ${{ steps.check_branch.outputs.VERSION }}
         files: |
           dist/*.deb
           dist/*.tar.gz
