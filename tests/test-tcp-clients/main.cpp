@@ -223,6 +223,19 @@ static void testServer (int port, bool recovery) {
 }
 
 // ----------------------------------------------------------------------------
+// "*" is all the addresses: on Windows, only IPv6 clients were accepted
+static void testAllAddresses (int port) {
+  Server srv (Tcp, "*", std::to_string (port));
+  addRegisters (srv);
+  CHECK (srv.open());
+  CHECK (srv.run());
+
+  Client a (port); // 127.0.0.1
+  CHECK (a.ok (1) && a.ok (2));
+  srv.close();
+}
+
+// ----------------------------------------------------------------------------
 // The first client always has other requests waiting: each one still has its turn
 static void testTurns (int port) {
   Server srv (Tcp, host, std::to_string (port));
@@ -476,6 +489,7 @@ int main () {
 #endif
   testServer (15061, true);
   testServer (15062, false);
+  testAllAddresses (15074);
   testTurns (15070);
   testLimit (15063);
   testPoll (15064, true);

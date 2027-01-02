@@ -30,6 +30,7 @@ libmodbus and these patches are published under the LGPL-2.1-or-later license.
 | 0019 | libmodbuspp | build with musl, the C library of Alpine Linux |
 | 0020 | libmodbuspp | RS485 mode of the serial driver chosen before the opening of the port, or port opened again by the link recovery |
 | 0021 | libmodbuspp | TCP servers on Windows: a second program can no longer listen to the same port |
+| 0022 | libmodbuspp | TCP servers on all the addresses (`*`) on Windows: IPv4 clients were refused |
 
 When a new version of libmodbus contains one of these changes, the patch no longer
 applies: remove it.

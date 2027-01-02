@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: epsilonrt <epsilonrt@epsilonrt.fr>
+Date: Sat, 2 Jan 2027 12:00:00 +0100
+Subject: [PATCH] accept IPv4 clients on all the addresses on Windows
+
+A server without an address listens to [::] on Windows, where an IPv6 socket
+refuses IPv4 clients by default: 127.0.0.1 was refused.
+
+Signed-off-by: epsilonrt <epsilonrt@epsilonrt.fr>
+---
+ src/modbus-tcp.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/modbus-tcp.c b/src/modbus-tcp.c
+index 2300218..61cbf28 100644
+--- a/src/modbus-tcp.c
++++ b/src/modbus-tcp.c
+@@ -6,6 +6,7 @@
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-27: no FD_SETSIZE limit on Windows
+  * Modified for libmodbuspp by Pascal JEAN, 2026-12-31: tell why a connection fails, or is lost
+  * Modified for libmodbuspp by Pascal JEAN, 2027-01-01: a Windows server does not share its port
++ * Modified for libmodbuspp by Pascal JEAN, 2027-01-02: a server on all the addresses accepts IPv4 on Windows
+  */
+ 
+ // clang-format off
+@@ -907,6 +908,15 @@ int modbus_tcp_pi_listen(modbus_t *ctx, int nb_connection)
+             }
+         }
+ 
++#ifdef IPV6_V6ONLY
++        if (node == NULL && ai_ptr->ai_family == AF_INET6) {
++            /* All the addresses: also IPv4, which Windows and some BSD refuse by default.
++               Without this option, the server still accepts IPv6. */
++            int v6only = 0;
++            (void) setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, (const void *)&v6only, sizeof(v6only));
++        }
++#endif
++
+         rc = bind(s, ai_ptr->ai_addr, ai_ptr->ai_addrlen);
+         if (rc != 0) {
+             _MODBUS_TCP_SET_ERRNO();
+-- 
+2.39.5
+
