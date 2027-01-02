@@ -1,0 +1,5 @@
+<map id="Modbus::RtuLayer::baud" name="Modbus::RtuLayer::baud">
+<area shape="rect" id="Node000001" title="Extracts the baudrate from a settings string." alt="" coords="5,5,184,33"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1NetLayer.html#ad98383e20b4c6dbe859226a155ecfe42" title="Returns the connection settings." alt="" coords="232,5,431,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="184,17,219,19,213,19,184,22"/>
+</map>

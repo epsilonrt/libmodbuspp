@@ -1,0 +1,7 @@
+<map id="Modbus::BufferedSlave::writeInputRegister" name="Modbus::BufferedSlave::writeInputRegister">
+<area shape="rect" id="Node000001" title="Write a single input data." alt="" coords="5,28,177,72"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Data.html#a646de8d49a8500825bc762ba7e5f29ca" title="Array of Modbus registers corresponding to the T value." alt="" coords="225,5,401,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="176,35,212,33,206,34,178,41"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1BufferedSlave.html#a086e725794916389ff36cc28a8b9841b" title="Write many input registers." alt="" coords="227,57,398,102"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="177,59,214,66,209,66,177,64"/>
+</map>

@@ -1,0 +1,9 @@
+<map id="Modbus::Response::bitValues" name="Modbus::Response::bitValues">
+<area shape="rect" id="Node000001" title="Returns bit values of the response." alt="" coords="5,32,217,60"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Message.html#aa97af99a12a6883a5d5c38b398ef7c2f" title="Returns the number of elements of the request." alt="" coords="272,5,472,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="217,32,259,31,253,31,217,38"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1Response.html#ad8305c466e82e6beed68070fe3b9ba59" title="Constructors." alt="" coords="265,57,479,85"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="217,53,252,59,246,59,217,59"/>
+<area shape="rect" id="Node000004" href="$classModbus_1_1Message.html#abc6bc510607c1907758d02dd205e19c0" title="Returns the underlying ADU bytes pointer." alt="" coords="527,57,697,85"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="479,69,514,71,509,71,480,74"/>
+</map>

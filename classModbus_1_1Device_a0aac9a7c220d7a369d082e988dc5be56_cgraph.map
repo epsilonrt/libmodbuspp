@@ -1,0 +1,11 @@
+<map id="Modbus::Device::lastError" name="Modbus::Device::lastError">
+<area shape="rect" id="Node000001" title="last error message" alt="" coords="5,57,194,85"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Device.html#a96c57f58e6666db9e12e974c5f41419f" title="Constructor." alt="" coords="242,57,420,85"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="194,69,229,71,223,72,194,74"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1Device.html#a31683a6a661c6a96a8f0fa90a2339da4" title="Returns the connection used." alt="" coords="468,5,672,33"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="398,54,485,37,491,36,399,59"/>
+<area shape="rect" id="Node000004" href="$classModbus_1_1Device.html#a0e2d69fd4fc5f9b8fb6c300bede2ebe7" title="Underlying layer used (backend)." alt="" coords="493,57,647,85"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="420,69,480,71,475,71,421,74"/>
+<area shape="rect" id="Node000005" href="$classModbus_1_1Device.html#a49f324654975fa54bc06b90a36bfc0bf" title="Returns the connection settings." alt="" coords="478,109,663,137"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="398,83,491,105,485,105,398,88"/>
+</map>

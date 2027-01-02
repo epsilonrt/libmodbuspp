@@ -1,0 +1,12 @@
+<map id="Modbus::Slave::readRegisters" name="Modbus::Slave::readRegisters">
+<area shape="rect" id="Node000001" title="Read many registers." alt="" coords="495,83,709,110"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Slave.html#a345706a94cb85de376724d5ec4bdf48a" title="Read a single holding data." alt="" coords="236,5,444,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="543,77,446,48,402,36,402,31,448,43,548,77"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1Slave.html#acbe7a645761f593551ae9a2e8d517104" title="Read a single register." alt="" coords="236,57,444,85"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="477,85,444,84,444,79,482,84"/>
+<area shape="rect" id="Node000004" href="$classModbus_1_1BufferedSlave.html#aae0fccbeb56a7873ad1d1fbce5cd48e3" title="Update all data blocks from the real slave." alt="" coords="5,74,185,119"/>
+<area shape="poly" id="edge5_Node000001_Node000004" title=" " alt="" coords="479,99,185,99,185,94,480,94"/>
+<area shape="rect" id="Node000005" href="$classModbus_1_1Slave.html#a3f8de9d9762511ab952b4a9573ee2e18" title="Read many holding data." alt="" coords="233,159,447,186"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="539,115,391,161,390,155,534,116"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="218,84,186,90,184,85,223,83"/>
+</map>

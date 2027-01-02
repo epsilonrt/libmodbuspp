@@ -1,0 +1,5 @@
+<map id="Modbus::Slave::readCoil" name="Modbus::Slave::readCoil">
+<area shape="rect" id="Node000001" title="Read a single coil (bit)." alt="" coords="5,5,184,33"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Slave.html#af906bf8ff32b40e78294d16b9d8d55ef" title="Read many coils (bits)." alt="" coords="232,5,417,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="184,17,218,19,213,19,184,22"/>
+</map>

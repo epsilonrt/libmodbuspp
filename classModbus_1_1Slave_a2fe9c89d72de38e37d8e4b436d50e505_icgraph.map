@@ -1,0 +1,5 @@
+<map id="Modbus::Slave::pduAddressing" name="Modbus::Slave::pduAddressing">
+<area shape="rect" id="Node000001" title="Modbus addressing mode." alt="" coords="294,5,514,33"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Slave.html#a142aced31f7c5290eb907a30a8067762" title="Set the Modbus addressing mode." alt="" coords="5,5,246,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="275,19,246,22,246,17,281,19"/>
+</map>

@@ -1,0 +1,5 @@
+<map id="Modbus::Device::setDebug" name="Modbus::Device::setDebug">
+<area shape="rect" id="Node000001" title="Set debug flag." alt="" coords="5,5,201,33"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Device.html#a54d3a92d9472825689cbe4b2b99e7196" title="Return the debug flag." alt="" coords="249,5,422,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="201,17,236,19,231,19,201,22"/>
+</map>

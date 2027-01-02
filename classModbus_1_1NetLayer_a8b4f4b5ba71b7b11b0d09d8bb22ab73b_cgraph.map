@@ -1,0 +1,5 @@
+<map id="Modbus::NetLayer::lastError" name="Modbus::NetLayer::lastError">
+<area shape="rect" id="Node000001" title="last error message" alt="" coords="5,5,208,33"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1NetLayer.html#a0c2c0d6bc772a6e76bd1946cd270d99d" title="Constructor." alt="" coords="256,5,462,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="208,17,243,19,238,19,208,22"/>
+</map>

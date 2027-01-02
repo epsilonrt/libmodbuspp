@@ -1,0 +1,23 @@
+<map id="Modbus::Device::settings" name="Modbus::Device::settings">
+<area shape="rect" id="Node000001" title="Returns the connection settings." alt="" coords="546,109,731,137"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Router.html#abc9a458b87f5db01daef12460111cb13" title="Adds a master for the net network (inside)." alt="" coords="298,5,498,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="600,101,553,75,497,48,462,36,462,31,499,43,555,70,605,101"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1Device.html#a96c57f58e6666db9e12e974c5f41419f" title="Constructor." alt="" coords="309,57,487,85"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="554,106,466,88,466,83,559,105"/>
+<area shape="rect" id="Node000006" href="$classModbus_1_1Master.html#ae13cb54a882af558bf69340c8914997d" title=" " alt="" coords="309,109,487,137"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="528,124,488,126,487,121,533,123"/>
+<area shape="rect" id="Node000008" href="$classModbus_1_1Router.html#ade80b2a2c7c6c807184818ba4d811810" title="Constructor." alt="" coords="311,161,485,189"/>
+<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="559,140,466,163,465,158,554,141"/>
+<area shape="rect" id="Node000010" href="$classModbus_1_1Server.html#acfc3ef0614a081df2b5f718cd7821b61" title="Constructor." alt="" coords="312,217,484,245"/>
+<area shape="poly" id="edge9_Node000001_Node000010" title=" " alt="" coords="605,145,555,176,499,203,453,219,452,214,497,198,552,171,599,146"/>
+<area shape="rect" id="Node000004" href="$classModbus_1_1Server.html#a7e6d25b8627889980a1c93d16bc190a3" title="Adds a slave." alt="" coords="32,5,223,33"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="305,55,204,36,203,31,310,53"/>
+<area shape="rect" id="Node000005" href="$classModbus_1_1Device.html#a0aac9a7c220d7a369d082e988dc5be56" title="last error message" alt="" coords="33,57,222,85"/>
+<area shape="poly" id="edge4_Node000003_Node000005" title=" " alt="" coords="291,72,223,74,222,69,295,70"/>
+<area shape="rect" id="Node000007" href="$classModbus_1_1Master.html#a04917850e9ab751fe5979356ad62de2c" title=" " alt="" coords="5,109,250,137"/>
+<area shape="poly" id="edge6_Node000006_Node000007" title=" " alt="" coords="291,124,251,126,250,121,296,122"/>
+<area shape="rect" id="Node000009" href="$classModbus_1_1Router.html#a0e274749fa2d1cffed8d84d9b3570f71" title="Returns the list of masters as a map indexed by name." alt="" coords="35,161,220,189"/>
+<area shape="poly" id="edge8_Node000008_Node000009" title=" " alt="" coords="293,176,220,178,220,173,298,174"/>
+<area shape="rect" id="Node000011" href="$classModbus_1_1Server.html#ad67ea5798dc1f77f96e830ff0e8459b4" title="Sets the function that receives the events of the links." alt="" coords="34,213,221,258"/>
+<area shape="poly" id="edge10_Node000010_Node000011" title=" " alt="" coords="293,233,222,236,222,231,298,232"/>
+</map>

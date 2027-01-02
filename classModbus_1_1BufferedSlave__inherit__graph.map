@@ -1,0 +1,5 @@
+<map id="Modbus::BufferedSlave" name="Modbus::BufferedSlave">
+<area shape="rect" id="Node000001" title="Buffered Slave." alt="" coords="5,371,177,667"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Slave.html" title="Slave connected to Modbus." alt="" coords="15,5,168,323"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="92,336,94,372,89,371,91,341"/>
+</map>

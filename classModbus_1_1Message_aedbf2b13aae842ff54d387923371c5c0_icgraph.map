@@ -1,0 +1,35 @@
+<map id="Modbus::Message::net" name="Modbus::Message::net">
+<area shape="rect" id="Node000001" title="Underlying layer used (backend)." alt="" coords="529,473,696,501"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Message.html#a3c47dc748ea588eb13693ea198af6f92" title="Constructors." alt="" coords="277,292,481,320"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="579,464,398,323,399,317,584,463"/>
+<area shape="rect" id="Node000014" href="$classModbus_1_1Request.html#a4ff9ed41463bea1dbe87aa2be096767d" title="Constructors." alt="" coords="282,603,476,630"/>
+<area shape="poly" id="edge13_Node000001_Node000014" title=" " alt="" coords="575,508,407,604,405,600,570,510"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1Message.html#a77934ee7e398d722927b9594a0b0a3c6" title="Constructs a copy of other." alt="" coords="15,5,219,33"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="367,277,349,228,321,165,280,101,255,73,227,48,208,36,206,31,230,44,259,69,284,98,325,163,354,226,372,278"/>
+<area shape="rect" id="Node000004" href="$classModbus_1_1Message.html#a7bc14840acc6ad8c40be5919acf45c80" title="Move Constructor The object acquires the content managed by other. other becomes an empty object (as ..." alt="" coords="15,57,219,85"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="363,278,343,239,313,190,274,141,227,100,206,88,204,83,230,96,278,137,317,187,347,236,368,278"/>
+<area shape="rect" id="Node000005" href="$classModbus_1_1Message.html#a40baa0463d3dc336482eeb3aff333fe7" title="Difference operator." alt="" coords="8,109,226,137"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="357,279,304,215,268,181,227,152,202,140,200,135,230,148,271,177,308,212,362,279"/>
+<area shape="rect" id="Node000006" href="$classModbus_1_1Message.html#a2dd18fce46a6842740ba4a10322235ad" title="Inserts the message m byte sequence into os." alt="" coords="5,161,229,189"/>
+<area shape="poly" id="edge5_Node000002_Node000006" title=" " alt="" coords="347,282,294,243,228,204,195,192,193,187,230,199,297,239,353,281"/>
+<area shape="rect" id="Node000007" href="$classModbus_1_1Message.html#a1e021e9968a4e180bc490f71524fb61d" title="Sets the Message object to be equal to other." alt="" coords="11,213,223,241"/>
+<area shape="poly" id="edge6_Node000002_Node000007" title=" " alt="" coords="323,288,228,256,184,244,182,239,229,251,328,285"/>
+<area shape="rect" id="Node000008" href="$classModbus_1_1Message.html#a6819c05774c3c767040e59f09254bb75" title="Move assignment." alt="" coords="11,265,223,293"/>
+<area shape="poly" id="edge7_Node000002_Node000008" title=" " alt="" coords="259,295,225,292,222,288,263,292"/>
+<area shape="rect" id="Node000009" href="$classModbus_1_1Message.html#a47bd04770185abc38965830e462154ef" title="Equality operator." alt="" coords="5,317,229,345"/>
+<area shape="poly" id="edge8_Node000002_Node000009" title=" " alt="" coords="259,319,230,323,228,318,263,316"/>
+<area shape="rect" id="Node000010" href="$classModbus_1_1Response.html#a5a319af29d8a44d058b06116767858d3" title="Copy Constructors." alt="" coords="10,369,224,397"/>
+<area shape="poly" id="edge9_Node000002_Node000010" title=" " alt="" coords="322,327,229,359,184,371,181,367,228,354,326,323"/>
+<area shape="rect" id="Node000011" href="$classModbus_1_1Response.html#a669168c3a9e249fdf9c2f5bb33701fb0" title="Move Constructors." alt="" coords="10,421,224,449"/>
+<area shape="poly" id="edge10_Node000002_Node000011" title=" " alt="" coords="348,331,297,372,230,411,196,423,193,419,228,406,294,368,352,328"/>
+<area shape="rect" id="Node000012" href="$classModbus_1_1Message.html#a595278c3d74e384abd588611e8e1d5d5" title=" " alt="" coords="22,473,212,501"/>
+<area shape="poly" id="edge11_Node000002_Node000012" title=" " alt="" coords="361,330,308,399,271,434,230,463,203,475,200,471,227,458,268,430,304,395,358,334"/>
+<area shape="rect" id="Node000013" href="$classModbus_1_1Message.html#a3a673f6c68c79c66249a10ad3f283eec" title="Swaps Message other with this Message. This operation is very fast and never fails." alt="" coords="27,525,207,553"/>
+<area shape="poly" id="edge12_Node000002_Node000013" title=" " alt="" coords="367,331,347,375,317,424,278,473,230,515,206,527,203,523,227,510,274,470,313,421,343,373,364,336"/>
+<area shape="rect" id="Node000015" href="$classModbus_1_1Request.html#a96350f3c7d33d1ae64d131707b53107a" title="Constructs a copy of other." alt="" coords="20,577,214,605"/>
+<area shape="poly" id="edge14_Node000014_Node000015" title=" " alt="" coords="264,606,215,603,214,598,269,605"/>
+<area shape="rect" id="Node000016" href="$classModbus_1_1Request.html#a27dc50b0632db2d82bef0339ba837f7d" title="Move Constructor The object acquires the content managed by other. other becomes an empty object (as ..." alt="" coords="20,629,214,657"/>
+<area shape="poly" id="edge15_Node000014_Node000016" title=" " alt="" coords="264,629,215,636,214,631,269,627"/>
+<area shape="rect" id="Node000017" href="$classModbus_1_1Request.html#a2eabb1c6199c98f5a4efce99f6dd53e1" title="Sets register values for the request." alt="" coords="24,681,210,726"/>
+<area shape="poly" id="edge16_Node000014_Node000017" title=" " alt="" coords="325,635,230,671,193,683,192,678,228,666,320,637"/>
+</map>

@@ -1,0 +1,19 @@
+<map id="Modbus::Message::quantity" name="Modbus::Message::quantity">
+<area shape="rect" id="Node000001" title="Returns the number of elements of the request." alt="" coords="279,221,479,249"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Response.html#a38319eb7aea942dc5f2ad2daabca327c" title="Returns bit values of the response." alt="" coords="12,5,224,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="361,207,341,172,311,128,273,85,229,48,206,36,205,31,232,44,277,81,315,125,345,169,367,208"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1Request.html#ac75294fa8a20b93f2f56dd57cf0221d1" title="Returns coil values of the request." alt="" coords="14,57,222,85"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="355,209,302,153,268,124,229,99,205,88,204,83,232,94,271,119,306,150,360,209"/>
+<area shape="rect" id="Node000004" href="$classModbus_1_1Request.html#ab6f5c2907f1f48de34b5be7a9f85ed56" title="Returns a register values of the request." alt="" coords="22,109,214,154"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="334,215,230,168,198,157,197,151,232,163,339,213"/>
+<area shape="rect" id="Node000005" href="$classModbus_1_1Response.html#a599d734dd76217d8e99bd8ab0ae62e8c" title="Returns register values of the response." alt="" coords="17,178,219,223"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="261,221,220,216,218,211,265,219"/>
+<area shape="rect" id="Node000006" href="$classModbus_1_1Response.html#a9f5f7d48b810f29918604a26c9d7d8d9" title="Sets bit values for the response." alt="" coords="23,248,213,292"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="261,252,214,260,212,255,265,249"/>
+<area shape="rect" id="Node000007" href="$classModbus_1_1Request.html#a2eabb1c6199c98f5a4efce99f6dd53e1" title="Sets register values for the request." alt="" coords="25,317,211,362"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="334,258,232,307,199,319,196,314,230,302,339,255"/>
+<area shape="rect" id="Node000008" href="$classModbus_1_1Request.html#a0e0894b8884563ff313a8eef425398c3" title="Sets register values for the request." alt="" coords="10,386,226,431"/>
+<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="359,260,305,320,270,350,232,376,208,388,205,383,229,372,267,346,301,316,354,263"/>
+<area shape="rect" id="Node000009" href="$classModbus_1_1Response.html#a21d422aa0698bcfa620ab97a478f9868" title="Sets register values for the response." alt="" coords="5,456,231,500"/>
+<area shape="poly" id="edge8_Node000001_Node000009" title=" " alt="" coords="367,261,347,305,317,353,279,403,232,445,212,458,209,453,229,441,275,399,313,350,342,302,363,265"/>
+</map>

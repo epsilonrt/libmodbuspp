@@ -1,0 +1,9 @@
+<map id="Modbus::Server::Server" name="Modbus::Server::Server">
+<area shape="rect" id="Node000001" title="Constructor." alt="" coords="5,57,178,85"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Device.html#a31683a6a661c6a96a8f0fa90a2339da4" title="Returns the connection used." alt="" coords="226,5,430,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="157,54,249,36,244,38,159,59"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1Device.html#a0e2d69fd4fc5f9b8fb6c300bede2ebe7" title="Underlying layer used (backend)." alt="" coords="251,57,405,85"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="178,69,238,70,233,72,178,74"/>
+<area shape="rect" id="Node000004" href="$classModbus_1_1Device.html#a49f324654975fa54bc06b90a36bfc0bf" title="Returns the connection settings." alt="" coords="235,109,420,137"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="158,83,249,105,244,106,158,88"/>
+</map>

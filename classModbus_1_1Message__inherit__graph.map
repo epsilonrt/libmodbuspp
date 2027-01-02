@@ -1,0 +1,7 @@
+<map id="Modbus::Message" name="Modbus::Message">
+<area shape="rect" id="Node000001" title="Modbus Message." alt="" coords="77,5,229,301"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Request.html" title="Modbus Request Message." alt="" coords="5,382,135,678"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="118,313,105,383,100,382,117,318"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1Response.html" title="Modbus Response Message." alt="" coords="160,349,314,712"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="190,313,199,349,194,349,189,318"/>
+</map>

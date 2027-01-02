@@ -1,0 +1,5 @@
+<map id="Modbus::Master" name="Modbus::Master">
+<area shape="rect" id="Node000001" title="Master connected to Modbus (Client)." alt="" coords="5,371,154,667"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Device.html" title="Device connected to Modbus." alt="" coords="17,5,143,323"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="80,336,82,372,77,371,79,341"/>
+</map>

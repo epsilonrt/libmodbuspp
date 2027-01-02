@@ -1,0 +1,5 @@
+<map id="Modbus::Request::coilValues" name="Modbus::Request::coilValues">
+<area shape="rect" id="Node000001" title="Returns coil values of the request." alt="" coords="5,5,213,33"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Message.html#aa97af99a12a6883a5d5c38b398ef7c2f" title="Returns the number of elements of the request." alt="" coords="261,5,461,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="213,17,248,19,242,19,213,22"/>
+</map>

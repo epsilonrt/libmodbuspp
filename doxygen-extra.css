@@ -1,0 +1,5 @@
+/* The logo keeps its size in the README */
+#projectlogo img {
+  max-height: 70px;
+  padding: 6px;
+}

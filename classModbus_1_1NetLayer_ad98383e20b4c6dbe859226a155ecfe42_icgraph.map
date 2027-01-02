@@ -1,0 +1,13 @@
+<map id="Modbus::NetLayer::settings" name="Modbus::NetLayer::settings">
+<area shape="rect" id="Node000001" title="Returns the connection settings." alt="" coords="487,84,686,112"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1RtuLayer.html#a3af7002fb1e14fca031e9158106ea30c" title="Extracts the baudrate from a settings string." alt="" coords="248,5,426,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="531,78,438,48,396,36,396,31,440,43,536,78"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1RtuLayer.html#a6f9b44666a233560cd0a446fc19e0687" title="Extracts the parity from a settings string." alt="" coords="245,57,429,85"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="469,86,430,84,429,78,474,85"/>
+<area shape="rect" id="Node000004" href="$classModbus_1_1RtuLayer.html#ad664ad655b08d2a43146a71fc1615729" title="Constructor." alt="" coords="235,109,439,137"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="469,110,440,115,439,110,474,109"/>
+<area shape="rect" id="Node000006" href="$classModbus_1_1RtuLayer.html#a4b5d2f6e1bc27f754e09dc04f31380b4" title="Extracts the number of stop bits from a settings string." alt="" coords="250,161,424,189"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="535,117,440,151,396,163,395,158,438,146,530,118"/>
+<area shape="rect" id="Node000005" href="$classModbus_1_1RtuLayer.html#a6dbec1d3f7807932543cf543eef351b9" title="Performing Modbus CRC16 generation of the buffer buf." alt="" coords="5,109,187,137"/>
+<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="216,124,188,126,187,121,222,123"/>
+</map>

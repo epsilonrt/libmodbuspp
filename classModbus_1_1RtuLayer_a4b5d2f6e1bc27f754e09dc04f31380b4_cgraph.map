@@ -1,0 +1,5 @@
+<map id="Modbus::RtuLayer::stop" name="Modbus::RtuLayer::stop">
+<area shape="rect" id="Node000001" title="Extracts the number of stop bits from a settings string." alt="" coords="5,5,180,33"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1NetLayer.html#ad98383e20b4c6dbe859226a155ecfe42" title="Returns the connection settings." alt="" coords="228,5,427,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="180,17,215,19,210,19,180,22"/>
+</map>

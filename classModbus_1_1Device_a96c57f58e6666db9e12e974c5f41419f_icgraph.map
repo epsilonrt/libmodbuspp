@@ -1,0 +1,7 @@
+<map id="Modbus::Device::Device" name="Modbus::Device::Device">
+<area shape="rect" id="Node000001" title="Constructor." alt="" coords="244,32,422,60"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Server.html#a7e6d25b8627889980a1c93d16bc190a3" title="Adds a slave." alt="" coords="5,5,196,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="226,34,196,33,196,27,231,34"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1Device.html#a0aac9a7c220d7a369d082e988dc5be56" title="last error message" alt="" coords="6,57,195,85"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="226,58,195,64,195,58,231,57"/>
+</map>

@@ -1,0 +1,5 @@
+<map id="Modbus::Slave::readDiscreteInput" name="Modbus::Slave::readDiscreteInput">
+<area shape="rect" id="Node000001" title="Read a single discrete input (input bit)." alt="" coords="5,5,213,50"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Slave.html#a7db04386065112a2025a265a7086703a" title="Read many discrete inputs (input bits)." alt="" coords="261,5,468,50"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="213,25,248,27,243,28,213,30"/>
+</map>

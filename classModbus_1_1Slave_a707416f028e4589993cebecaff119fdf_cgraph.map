@@ -1,0 +1,5 @@
+<map id="Modbus::Slave::writeRegisters" name="Modbus::Slave::writeRegisters">
+<area shape="rect" id="Node000001" title="Write many holding data." alt="" coords="5,5,224,33"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Slave.html#a21732bc663c98f6738a312004e5d595b" title="Write many registers." alt="" coords="272,5,490,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="224,17,259,19,253,19,224,22"/>
+</map>

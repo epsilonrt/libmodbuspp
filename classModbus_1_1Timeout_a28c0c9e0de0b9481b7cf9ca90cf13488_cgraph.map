@@ -1,0 +1,7 @@
+<map id="Modbus::Timeout::operator=" name="Modbus::Timeout::operator=">
+<area shape="rect" id="Node000001" title="Overload of the assignment operator from a double value." alt="" coords="5,32,214,60"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Timeout.html#a80443f3103bac59cc85d703448da0b16" title="Set value from a double." alt="" coords="262,5,460,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="214,32,249,31,244,32,215,37"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1Timeout.html#abe3533e3b4e61937483067b5d8f81ff1" title="Default constructor." alt="" coords="263,57,459,85"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="214,54,250,60,245,60,214,59"/>
+</map>

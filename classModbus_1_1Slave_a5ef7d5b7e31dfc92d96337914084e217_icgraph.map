@@ -1,0 +1,7 @@
+<map id="Modbus::Slave::reportSlaveId" name="Modbus::Slave::reportSlaveId">
+<area shape="rect" id="Node000001" title="returns a description of the controller" alt="" coords="265,36,476,64"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Slave.html#a7ef26be0893cf3bd629b69c990cbbceb" title="returns a description of the controller" alt="" coords="5,5,217,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="247,36,217,34,217,29,252,35"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1BufferedSlave.html#aae0fccbeb56a7873ad1d1fbce5cd48e3" title="Update all data blocks from the real slave." alt="" coords="21,57,201,102"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="247,64,202,72,201,66,252,63"/>
+</map>

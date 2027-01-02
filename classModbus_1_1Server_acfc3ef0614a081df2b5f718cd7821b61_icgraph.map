@@ -1,0 +1,5 @@
+<map id="Modbus::Server::Server" name="Modbus::Server::Server">
+<area shape="rect" id="Node000001" title="Constructor." alt="" coords="241,14,413,42"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Server.html#ad67ea5798dc1f77f96e830ff0e8459b4" title="Sets the function that receives the events of the links." alt="" coords="5,5,193,50"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="223,28,193,30,193,25,228,27"/>
+</map>

@@ -1,0 +1,5 @@
+<map id="Modbus::Slave::readInputRegister" name="Modbus::Slave::readInputRegister">
+<area shape="rect" id="Node000001" title="Read a single input register." alt="" coords="5,5,192,50"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Slave.html#ad028ceddee651ff51540ef7ed33f6d3a" title="Read many input registers." alt="" coords="240,5,426,50"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="192,25,227,27,221,28,192,30"/>
+</map>

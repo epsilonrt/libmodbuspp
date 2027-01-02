@@ -1,0 +1,5 @@
+<map id="Modbus::BufferedSlave::writeInputRegisters" name="Modbus::BufferedSlave::writeInputRegisters">
+<area shape="rect" id="Node000001" title="Write many input data." alt="" coords="5,5,177,50"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1BufferedSlave.html#a086e725794916389ff36cc28a8b9841b" title="Write many input registers." alt="" coords="225,5,396,50"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="177,25,212,27,206,28,177,30"/>
+</map>

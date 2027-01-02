@@ -1,0 +1,5 @@
+<map id="Modbus::Request::registerValues" name="Modbus::Request::registerValues">
+<area shape="rect" id="Node000001" title="Returns a register values of the request." alt="" coords="5,5,197,50"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Message.html#aa97af99a12a6883a5d5c38b398ef7c2f" title="Returns the number of elements of the request." alt="" coords="245,14,445,42"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="197,25,232,27,227,28,197,30"/>
+</map>

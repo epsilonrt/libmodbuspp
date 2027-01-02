@@ -1,0 +1,7 @@
+<map id="Modbus::Device::setBackend" name="Modbus::Device::setBackend">
+<area shape="rect" id="Node000001" title="Sets the backend for the net network." alt="" coords="5,32,214,60"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Device.html#a31683a6a661c6a96a8f0fa90a2339da4" title="Returns the connection used." alt="" coords="262,5,466,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="214,32,249,31,244,32,215,38"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1Device.html#a0e2d69fd4fc5f9b8fb6c300bede2ebe7" title="Underlying layer used (backend)." alt="" coords="287,57,441,85"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="214,54,274,62,268,62,214,59"/>
+</map>

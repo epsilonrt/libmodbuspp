@@ -1,0 +1,5 @@
+<map id="Modbus::Message::setAduSize" name="Modbus::Message::setAduSize">
+<area shape="rect" id="Node000001" title="Change the size of the ADU." alt="" coords="5,5,224,33"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1Message.html#aa1049c1d64677b7491c3c4ff374d996b" title="returns the number of bytes of the PDU" alt="" coords="272,5,444,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="224,17,259,19,253,19,224,22"/>
+</map>

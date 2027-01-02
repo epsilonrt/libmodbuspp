@@ -1,0 +1,21 @@
+<map id="Modbus::BufferedSlave::updateBlockFromSlave" name="Modbus::BufferedSlave::updateBlockFromSlave">
+<area shape="rect" id="Node000001" title="Update all data blocks from the real slave." alt="" coords="5,211,185,255"/>
+<area shape="rect" id="Node000002" href="$classModbus_1_1BufferedSlave.html#a3a148df39d51154a975878a370efcc65" title="Constructor." alt="" coords="256,5,428,50"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="106,209,155,136,190,95,231,60,244,54,241,58,234,64,194,99,159,139,111,211"/>
+<area shape="rect" id="Node000003" href="$classModbus_1_1Slave.html#acf673238f2e31c526423881343e9a19a" title="Read a single input register." alt="" coords="249,75,435,119"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="123,208,172,172,231,136,262,124,258,127,234,141,175,177,127,212"/>
+<area shape="rect" id="Node000004" href="$classModbus_1_1Slave.html#ad028ceddee651ff51540ef7ed33f6d3a" title="Read many input registers." alt="" coords="513,120,699,165"/>
+<area shape="poly" id="edge4_Node000001_Node000004" title=" " alt="" coords="147,208,232,180,300,166,369,156,500,146,495,148,370,161,301,171,233,185,150,212"/>
+<area shape="rect" id="Node000005" href="$classModbus_1_1Slave.html#acbe7a645761f593551ae9a2e8d517104" title="Read a single register." alt="" coords="238,194,446,222"/>
+<area shape="poly" id="edge5_Node000001_Node000005" title=" " alt="" coords="184,221,225,219,220,221,186,226"/>
+<area shape="rect" id="Node000006" href="$classModbus_1_1Slave.html#a4ad76badcbc85c56f8a68788b5e3d75c" title="Read many registers." alt="" coords="499,208,713,236"/>
+<area shape="poly" id="edge7_Node000001_Node000006" title=" " alt="" coords="185,232,451,230,486,231,481,232,451,236,186,237"/>
+<area shape="rect" id="Node000007" href="$classModbus_1_1Slave.html#a5ef7d5b7e31dfc92d96337914084e217" title="returns a description of the controller" alt="" coords="236,295,448,323"/>
+<area shape="poly" id="edge8_Node000001_Node000007" title=" " alt="" coords="166,253,233,274,279,290,274,291,232,280,166,259"/>
+<area shape="rect" id="Node000008" href="$classModbus_1_1Slave.html#af393fc44fa74abe2497fc0fc7a16deb0" title="Write a single register." alt="" coords="236,347,448,375"/>
+<area shape="poly" id="edge9_Node000001_Node000008" title=" " alt="" coords="121,253,172,294,234,332,254,342,249,342,231,337,169,298,120,258"/>
+<area shape="rect" id="Node000009" href="$classModbus_1_1Slave.html#a21732bc663c98f6738a312004e5d595b" title="Write many registers." alt="" coords="233,399,451,427"/>
+<area shape="poly" id="edge10_Node000001_Node000009" title=" " alt="" coords="111,253,161,319,195,355,234,384,248,393,243,393,231,389,191,359,157,323,109,258"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="435,110,500,123,495,124,436,116"/>
+<area shape="poly" id="edge6_Node000005_Node000006" title=" " alt="" coords="445,211,486,215,481,216,446,216"/>
+</map>
